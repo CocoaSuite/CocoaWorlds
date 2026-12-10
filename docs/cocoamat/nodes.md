@@ -3,7 +3,7 @@
 <!-- Written from packages/materials/src/catalog.ts. Do not edit by hand: run
      CW_WRITE_CATALOG=1 npx vitest run packages/materials/test/catalog.test.ts -->
 
-Catalog version 1, for graph format `cocoaworlds.material` version 1. 136 nodes.
+Catalog version 1, for graph format `cocoaworlds.material` version 1. 151 nodes.
 How a node is evaluated (uniforms, inputs, uv) is in [the format spec](../cocoamat-format.md), section 5;
 the same data as JSON, with the shared GLSL library, is in [nodes.json](nodes.json).
 
@@ -1372,6 +1372,100 @@ v = clamp((v - 0.5) * (1. + p_contrast * 3.) + p_balance, 0., 1.);
 outColor = vec4(vec3(v), 1.);
 ```
 
+### Tile sampler — `tileSampler`
+
+Stamp an input pattern on a periodic grid with per-tile masking, size, rotation and random variation.
+
+Makes: color · hash `0c42fa2e`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Pattern) | color | 0, 0, 0 |
+| `mask` (Distribution mask) | grey | 1, 1, 1 |
+| `sizeMap` (Scale map) | grey | 1, 1, 1 |
+| `rotationMap` (Rotation map) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `columns` (Columns) | int | 1 – 64 | `8` |
+| `rows` (Rows) | int | 1 – 64 | `8` |
+| `size` (Size) | number | 0.05 – 1.2 (step 0.01) | `0.7` |
+| `jitter` (Position random) | number | 0 – 0.9 (step 0.01) | `0.25` |
+| `scaleRandom` (Scale random) | number | 0 – 1 (step 0.01) | `0.3` |
+| `angle` (Angle) | number | 0 – 360 (step 1) | `0` |
+| `rotationRandom` (Rotation random) | number | 0 – 360 (step 1) | `180` |
+| `mapRotation` (Rotation map strength) | number | 0 – 360 (step 1) | `180` |
+| `brightness` (Brightness random) | number | 0 – 1 (step 0.01) | `0.25` |
+| `density` (Density) | number | 0 – 1 (step 0.01) | `1` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec2 grid = vec2(p_columns, p_rows), p = uv * grid, base = floor(p);
+vec3 result = vec3(0.); vec2 so = seedv(p_seed);
+for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+  vec2 cell = base + vec2(float(x), float(y)), key = mod(cell, grid) + so;
+  vec2 centerUV = (mod(cell, grid) + .5) / grid;
+  if (hash12(key + 17.7) >= p_density * clamp(inG_mask(centerUV), 0., 1.)) continue;
+  float size = p_size * mix(1., hash12(key + 8.3), p_scaleRandom) * clamp(inG_sizeMap(centerUV), 0., 1.);
+  if (size < .001) continue;
+  vec2 offset = (hash22(key + 3.1) - .5) * p_jitter;
+  vec2 q = (p - cell - .5 - offset) / size;
+  float a = (p_angle + (hash12(key + 5.8) - .5) * p_rotationRandom + (inG_rotationMap(centerUV) - .5) * 2. * p_mapRotation) * PI / 180.;
+  q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
+  if (max(abs(q.x), abs(q.y)) >= .5) continue;
+  vec3 stamp = h_in > .5 ? inC_in(q + .5).rgb : vec3(1. - smoothstep(.43,.5,length(q)));
+  float edge = 1. - smoothstep(.48,.5,max(abs(q.x),abs(q.y)));
+  result = max(result, stamp * edge * (1. - p_brightness * hash12(key + 21.)));
+}
+outColor = vec4(result, 1.);
+```
+
+### Splatter circular — `splatterCircular`
+
+Arrange repeated stamps in rings with angular spacing, radial jitter and random sizes.
+
+Makes: color · hash `7f2e2c0c`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `count` (Stamps per ring) | int | 1 – 32 | `12` |
+| `rings` (Rings) | int | 1 – 4 | `2` |
+| `radius` (Outer radius) | number | 0.05 – 0.48 (step 0.005) | `0.35` |
+| `size` (Stamp size) | number | 0.01 – 0.35 (step 0.005) | `0.1` |
+| `angle` (Angle) | number | 0 – 360 (step 1) | `0` |
+| `jitter` (Random position) | number | 0 – 1 (step 0.01) | `0.2` |
+| `scaleRandom` (Random size) | number | 0 – 1 (step 0.01) | `0.25` |
+| `turn` (Random rotation) | number | 0 – 360 (step 1) | `45` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec3 result = vec3(0.); vec2 so = seedv(p_seed);
+for (int ring = 0; ring < 4; ring++) {
+  if (float(ring) >= p_rings) break;
+  float rad = p_radius * float(ring + 1) / p_rings;
+  for (int j = 0; j < 32; j++) {
+    if (float(j) >= p_count) break;
+    vec2 key = vec2(float(j),float(ring)) + so;
+    float a = (float(j) + .5 * mod(float(ring),2.) + (hash12(key + 4.) - .5) * p_jitter) * 2. * PI / p_count + p_angle * PI / 180.;
+    float r = rad * (1. + (hash12(key + 7.) - .5) * p_jitter * .35);
+    vec2 center = .5 + vec2(cos(a),sin(a)) * r;
+    vec2 q = fract(uv - center + .5) - .5;
+    float s = p_size * mix(1.,max(.15,hash12(key + 13.)),p_scaleRandom);
+    q /= s;
+    float t = a + (hash12(key + 20.) - .5) * p_turn * PI / 180.;
+    q = mat2(cos(t),-sin(t),sin(t),cos(t)) * q;
+    if (max(abs(q.x),abs(q.y)) >= .5) continue;
+    vec3 c = h_in > .5 ? inC_in(q + .5).rgb : vec3(1. - smoothstep(.4,.5,length(q)));
+    result = max(result,c * (1. - smoothstep(.48,.5,max(abs(q.x),abs(q.y)))));
+  }
+}
+outColor = vec4(result,1.);
+```
+
 ## Change
 
 ### Levels — `levels`
@@ -2345,6 +2439,263 @@ if (hit) { int m = int(p_mode + 0.5); col = m == 0 ? pic : m == 1 ? max(bg, pic)
 outColor = vec4(col, 1.);
 ```
 
+### Non-uniform blur — `nonUniformBlur`
+
+Blur a texture locally according to a second greyscale image.
+
+Makes: color · hash `a28475fd`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+| `mask` (Blur map) | grey | 1, 1, 1 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Maximum radius) | number | 0 – 0.15 (step 0.001) | `0.025` |
+| `minimum` (Minimum blur) | number | 0 – 1 (step 0.01) | `0` |
+| `samples` (Samples) | int | 4 – 32 | `16` |
+
+```glsl
+float radius = p_radius * mix(p_minimum,1.,clamp(inG_mask(uv),0.,1.));
+vec3 sum = inC_in(uv).rgb; float weight = 1.;
+if (radius > .000001) for (int i = 0; i < 32; i++) {
+  if (float(i) >= p_samples) break;
+  float r = sqrt((float(i)+.5)/p_samples), a = float(i)*2.39996323;
+  float w = exp(-2.*r*r);
+  sum += inC_in(uv + vec2(cos(a),sin(a))*r*radius).rgb*w; weight += w;
+}
+outColor = vec4(sum/weight,1.);
+```
+
+### Vector warp — `vectorWarp`
+
+Displace UVs using red and green as signed X and Y vectors; neutral is 0.5.
+
+Makes: color · hash `c5ef7211`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+| `vector` (Vector map) | color | 0.5, 0.5, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `amount` (Intensity) | number | 0 – 0.25 (step 0.001) | `0.04` |
+| `angle` (Angle) | number | 0 – 360 (step 1) | `0` |
+
+```glsl
+vec2 v = inC_vector(uv).rg * 2. - 1.;
+float a = p_angle*PI/180.; v = mat2(cos(a),sin(a),-sin(a),cos(a))*v;
+outColor = vec4(inC_in(uv+v*p_amount).rgb,1.);
+```
+
+### Multi-directional warp — `multiDirectionalWarp`
+
+Displace along several directions and average, darken or lighten the results.
+
+Makes: color · hash `bbdac0c2`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+| `mask` (Intensity map) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `amount` (Intensity) | number | 0 – 0.25 (step 0.001) | `0.04` |
+| `angle` (Angle) | number | 0 – 360 (step 1) | `0` |
+| `directions` (Directions) | int | 2 – 8 | `4` |
+| `mode` (Combine) | choice | 0 `average`, 1 `min`, 2 `max` | `average` |
+
+```glsl
+float d = (inG_mask(uv)-.5)*2.*p_amount;
+vec3 acc = vec3(0.), lo = vec3(1.), hi = vec3(0.);
+for(int i=0;i<8;i++){
+  if(float(i)>=p_directions) break;
+  float a = p_angle*PI/180.+float(i)*2.*PI/p_directions;
+  vec3 c = inC_in(uv + vec2(cos(a),sin(a))*d).rgb;
+  acc += c; lo=min(lo,c); hi=max(hi,c);
+}
+outColor=vec4(p_mode<.5?acc/p_directions:p_mode<1.5?lo:hi,1.);
+```
+
+### Cartesian to polar — `cartesianToPolar`
+
+Unwrap a circular input into angle and radius axes.
+
+Makes: color · hash `3d019dd2`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `angle` (Angle) | number | 0 – 360 (step 1) | `0` |
+| `radius` (Radius) | number | 0.01 – 0.5 (step 0.005) | `0.5` |
+
+```glsl
+float a=2.*PI*uv.x+p_angle*PI/180.;
+vec2 q=vec2(.5)+vec2(cos(a),sin(a))*uv.y*p_radius;
+outColor=vec4(inC_in(q).rgb,1.);
+```
+
+### Polar to Cartesian — `polarToCartesian`
+
+Wrap an angular/radial texture into a circular disc with an optional soft edge.
+
+Makes: color · hash `3dc931b7`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `angle` (Angle) | number | 0 – 360 (step 1) | `0` |
+| `radius` (Radius) | number | 0.01 – 0.5 (step 0.005) | `0.45` |
+| `feather` (Edge feather) | number | 0 – 0.1 (step 0.001) | `0.01` |
+
+```glsl
+vec2 q=uv-.5; float r=length(q);
+float a=r<.000001?0.:atan(q.y,q.x);
+vec2 sampleUV=vec2(fract(a/(2.*PI)-p_angle/360.),clamp(r/p_radius,0.,1.));
+float mask=1.-smoothstep(max(0.,p_radius-max(u_px,p_feather)),p_radius,r);
+outColor=vec4(inC_in(sampleUV).rgb*mask,1.);
+```
+
+### Make it tile — `makeItTile`
+
+Crossfade opposing halves with periodic weights to hide boundary seams in imported textures.
+
+Makes: color · hash `0269fa68`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `width` (Blend width) | number | 0.01 – 0.49 (step 0.01) | `0.18` |
+
+```glsl
+vec2 d=abs(uv-.5);
+vec2 w=smoothstep(vec2(.5-p_width),vec2(.5),d)*.5;
+vec2 shifted=fract(uv+.5);
+// Shifted samples agree at opposite boundaries; fade entirely to them at the seam.
+w*=2.;
+vec3 a=mix(inC_in(uv).rgb,inC_in(vec2(shifted.x,uv.y)).rgb,w.x);
+vec3 b=mix(inC_in(vec2(uv.x,shifted.y)).rgb,inC_in(shifted).rgb,w.x);
+outColor=vec4(mix(a,b,w.y),1.);
+```
+
+### Fractal sum (input) — `inputFractalSum`
+
+Repeat an arbitrary texture at integer octave scales and accumulate with adjustable persistence.
+
+Makes: color · hash `fa2ba026`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `octaves` (Octaves) | int | 1 – 8 | `4` |
+| `lacunarity` (Frequency multiplier) | int | 2 – 4 | `2` |
+| `persistence` (Persistence) | number | 0 – 1 (step 0.01) | `0.5` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec3 sum=vec3(0.);float amp=1.,norm=0.,freq=1.;
+for(int i=0;i<8;i++){
+  if(float(i)>=p_octaves) break;
+  vec2 offset=i==0?vec2(0.):hash22(vec2(float(i))+seedv(p_seed));
+  sum+=inC_in(fract(uv*freq+offset)).rgb*amp;norm+=amp;
+  amp*=p_persistence;freq*=p_lacunarity;
+}
+outColor=vec4(sum/max(norm,.00001),1.);
+```
+
+### Flow advection — `flowAdvection`
+
+Trace a texture backwards through a vector field for curved, flowing distortions.
+
+Makes: color · hash `04412189`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+| `flow` (Flow map) | color | 0.5, 0.5, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `amount` (Intensity) | number | 0 – 0.25 (step 0.001) | `0.04` |
+| `steps` (Steps) | int | 1 – 16 | `8` |
+
+```glsl
+vec2 q=uv;float dt=p_amount/p_steps;
+for(int i=0;i<16;i++){
+  if(float(i)>=p_steps)break;
+  vec2 v=inC_flow(q).rg*2.-1.;
+  vec2 mid=q-v*dt*.5;
+  q-= (inC_flow(mid).rg*2.-1.)*dt;
+}
+outColor=vec4(inC_in(q).rgb,1.);
+```
+
+### Kuwahara filter — `kuwahara`
+
+Edge-preserving painterly smoothing; picks the least-variable local quadrant.
+
+Makes: color · hash `9af45b8b`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0 – 0.05 (step 0.001) | `0.012` |
+| `mixAmount` (Mix) | number | 0 – 1 (step 0.01) | `1` |
+
+```glsl
+vec3 best=inC_in(uv).rgb;float minVar=1e9;
+for(int k=0;k<4;k++){
+  vec2 signv=vec2((k==0||k==2)?-1.:1.,k<2?-1.:1.);
+  vec3 sum=vec3(0.),sq=vec3(0.);
+  for(int y=0;y<3;y++)for(int x=0;x<3;x++){
+    vec3 c=inC_in(uv+vec2(float(x),float(y))*signv*p_radius*.5).rgb;
+    sum+=c;sq+=c*c;
+  }
+  vec3 mean=sum/9.;vec3 var=max(sq/9.-mean*mean,vec3(0.));
+  float score=dot(var,vec3(.2126,.7152,.0722));
+  if(score<minVar){minVar=score;best=mean;}
+}
+outColor=vec4(mix(inC_in(uv).rgb,best,p_mixAmount),1.);
+```
+
+### Skew — `skew`
+
+Shear a repeating input by whole tile counts for seamless diagonal patterns.
+
+Makes: color · hash `51f6c0d6`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `x` (Horizontal shear) | int | -8 – 8 | `1` |
+| `y` (Vertical shear) | int | -8 – 8 | `0` |
+
+```glsl
+vec2 q=vec2(uv.x+p_x*uv.y,uv.y+p_y*uv.x);
+outColor=vec4(inC_in(fract(q)).rgb,1.);
+```
+
 ## Combine
 
 ### Reroute — `reroute`
@@ -2994,6 +3345,94 @@ float s = clamp(length(g) * p_strength * 0.05, 0., 1.);
 float v = smoothstep(p_threshold - p_softness, p_threshold + p_softness + 1e-4, s);
 if (p_mode > 0.5) v = 1. - v;
 outColor = vec4(vec3(v), 1.);
+```
+
+### Bevel profile — `bevelProfile`
+
+Turn a binary mask into a height bevel with linear, rounded or concave profiles; bounded radial distance approximation.
+
+Makes: grey · hash `2f6035d5`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | grey | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `width` (Bevel width) | number | 0.001 – 0.15 (step 0.001) | `0.035` |
+| `threshold` (Mask threshold) | number | 0.01 – 0.99 (step 0.01) | `0.5` |
+| `height` (Height) | number | 0 – 1 (step 0.01) | `1` |
+| `profile` (Profile) | choice | 0 `linear`, 1 `round`, 2 `concave` | `round` |
+
+```glsl
+if(inG_in(uv)<p_threshold){outColor=vec4(0.,0.,0.,1.);return;}
+float d=1.;
+for(int r=1;r<=8;r++){
+  float f=float(r)/8.;
+  for(int k=0;k<12;k++){
+    float a=float(k)*2.*PI/12.+float(r)*.17;
+    if(inG_in(uv+vec2(cos(a),sin(a))*p_width*f)<p_threshold) d=min(d,f);
+  }
+  if(d<1.) break;
+}
+float v=p_profile<.5?d:p_profile<1.5?sqrt(max(0.,1.-(1.-d)*(1.-d))):d*d;
+outColor=vec4(vec3(v*p_height),1.);
+```
+
+### Height shadow — `heightShadow`
+
+Approximate directional cast shadows on a height map with adjustable light elevation and softness.
+
+Makes: grey · hash `86e57223`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | grey | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `angle` (Angle) | number | 0 – 360 (step 1) | `0` |
+| `elevation` (Light elevation) | number | 5 – 85 (step 1) | `35` |
+| `distance` (Ray length) | number | 0.005 – 0.35 (step 0.005) | `0.12` |
+| `relief` (Relief scale) | number | 0 – 0.3 (step 0.005) | `0.08` |
+| `softness` (Softness) | number | 0.001 – 0.05 (step 0.001) | `0.01` |
+| `samples` (Samples) | int | 4 – 32 | `16` |
+
+```glsl
+float a=p_angle*PI/180., slope=tan(p_elevation*PI/180.), h=inG_in(uv)*p_relief;
+vec2 dir=vec2(cos(a),sin(a)); float occ=0.;
+for(int i=1;i<=32;i++){
+  if(float(i)>p_samples) break;
+  float d=p_distance*float(i)/p_samples;
+  float obstruction=inG_in(uv+dir*d)*p_relief-h-d*slope;
+  occ=max(occ,smoothstep(0.,p_softness,obstruction));
+}
+outColor=vec4(vec3(1.-occ),1.);
+```
+
+### Height to flow map — `heightFlowMap`
+
+Encode downhill or contour-following directions in red and green, with neutral flat areas.
+
+Makes: color · hash `0eefe449`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | grey | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `strength` (Strength) | number | 0 – 10 (step 0.1) | `1` |
+| `radius` (Gradient radius) | number | 0.001 – 0.05 (step 0.001) | `0.005` |
+| `mode` (Direction) | choice | 0 `downhill`, 1 `contour` | `downhill` |
+
+```glsl
+float e=max(u_px,p_radius);
+vec2 g=vec2(inG_in(uv+vec2(e,0.))-inG_in(uv-vec2(e,0.)),inG_in(uv+vec2(0.,e))-inG_in(uv-vec2(0.,e)));
+g=-g*p_strength;
+if(p_mode>.5) g=vec2(-g.y,g.x);
+g/=max(1.,length(g));
+outColor=vec4(g*.5+.5,0.,1.);
 ```
 
 ## Materialize
