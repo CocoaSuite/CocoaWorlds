@@ -231,8 +231,7 @@ export async function writeGenerated(dir: string, name: unknown, bytes: unknown)
   if (!(bytes instanceof Uint8Array) || bytes.byteLength > MAX_ASSET_BYTES) throw new ProjectError('The baked map could not be saved.');
   const rel = `${ASSET_KINDS.textures.dir}/generated/${name}`;
   const full = resolveInside(dir, rel);
-  await fs.mkdir(path.dirname(full), { recursive: true });
-  await fs.writeFile(full, bytes);
+  await writeAtomic(full, bytes);
   return rel;
 }
 

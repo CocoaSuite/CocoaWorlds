@@ -343,12 +343,19 @@ async function bakeOnce(path: string): Promise<void> {
   useGraphs.setState((s) => ({ baking: { ...s.baking, [path]: 'baking' } }));
   const stem = path.slice('materials/'.length, -'.cwmat'.length);
   try {
-    await Promise.all(imagesOf(g).map((p) => loadBitmap(p).catch(() => null)));
     // Each material bakes with its own values for the exposed settings (a graph's only material keeps the
     // graph's name for its maps; variants add a piece of their id).
     for (const m of users) {
       const size = m.bakeSize ?? 512;
       const gm = withOverrides(g, m.overrides);
+      // Resolve the actual variant inputs before evaluating or replacing any baked map.
+      await Promise.all(imagesOf(gm).map(async (image) => {
+        try {
+          await loadBitmap(image);
+        } catch (cause) {
+          throw new Error(`Could not load ${image}: ${String(cause)}`);
+        }
+      }));
       const name = users.length === 1 ? stem : `${stem}_${m.id.slice(4, 10)}`;
       const ev = new GraphEvaluator(context(), { loadImage: loadBitmap });
       const patch: Partial<MaterialDef> = {};
@@ -367,7 +374,7 @@ async function bakeOnce(path: string): Promise<void> {
             continue;
           }
           const px = ev.read(n.id);
-          if (!px) continue;
+          if (!px) throw new Error(`Could not render the ${role} map.`);
           const r = await window.cocoa.projects.writeGenerated(dir, `${name}_${role}.png`, await pngBytes(px, size));
           if (!r.ok) throw new Error(r.error);
           forgetAsset(r.value);

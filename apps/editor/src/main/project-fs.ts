@@ -57,12 +57,12 @@ export function resolveInside(dir: string, rel: string): string {
   return full;
 }
 
-export async function writeAtomic(file: string, text: string): Promise<void> {
+export async function writeAtomic(file: string, data: string | Uint8Array): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   const h = await fs.open(tmp, 'w');
   try {
-    await h.writeFile(text, 'utf8');
+    await h.writeFile(data);
     await h.sync();
   } finally {
     await h.close();
