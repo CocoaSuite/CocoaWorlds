@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import placeholderModel from '../assets/preview/placeholder.glb?url';
 import { brushOf } from '../brush/brushes';
-import { t } from '../i18n';
+import { getLang, t } from '../i18n';
 import { surfaceGuess } from '../viewport/surface-sounds';
 import { surfaceLabel } from './SurfaceSounds';
 import { useEditor } from '../store';
@@ -783,7 +783,15 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
   const host = useRef<HTMLDivElement>(null);
   const turn = useRef({ yaw: 0.6, pitch: 0.25, drag: null as null | { x: number; y: number; light: boolean }, idle: 0 });
   /** Closer or further (1 = the whole shape in view), and where the main light comes from. */
-  const view = useRef({ zoom: 1, az: -0.6, el: 0.6, dirty: () => {} });
+  const [zoomValue, setZoomValue] = useState(() => {
+    try { return Math.max(.3, Math.min(2.5, Number(localStorage.getItem('cw-mats-preview-zoom')) || 1)); }
+    catch { return 1; }
+  });
+  const view = useRef({ zoom: zoomValue, az: -0.6, el: 0.6, dirty: () => {} });
+  const reportZoom = (n: number) => {
+    setZoomValue(n);
+    try { localStorage.setItem('cw-mats-preview-zoom', String(n)); } catch { /* storage unavailable */ }
+  };
   const [lightMode, setLightMode] = useState(false);
   const lightRef = useRef(false);
   lightRef.current = lightMode;
@@ -896,11 +904,13 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
       e.preventDefault();
       const v = view.current;
       v.zoom = Math.max(0.3, Math.min(2.5, v.zoom * Math.exp(e.deltaY * 0.0012)));
+      reportZoom(v.zoom);
       turn.current.idle = performance.now() + 4000;
       dirty = true;
     };
     const reset = () => {
       Object.assign(view.current, { zoom: 1, az: -0.6, el: 0.6 });
+      reportZoom(1);
       Object.assign(turn.current, { yaw: 0.6, pitch: 0.25 });
       dirty = true;
     };
@@ -930,6 +940,7 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
   const zoomBy = (k: number) => {
     const v = view.current;
     v.zoom = Math.max(0.3, Math.min(2.5, v.zoom * k));
+    reportZoom(v.zoom);
     turn.current.idle = performance.now() + 4000;
     v.dirty();
   };
@@ -970,6 +981,8 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
         <button type="button" className="cw-iconbtn" aria-label={t('mat.zoomOut')} title={t('mat.zoomOut')} onClick={() => zoomBy(1.25)}>
           −
         </button>
+        <span className="cm-preview-zoom-value mono" data-testid="material-preview-zoom">{Math.round(100 / zoomValue)}%</span>
+        <button type="button" className="cw-iconbtn" aria-label={getLang() === 'ru' ? 'Вписать 3D' : 'Fit 3D view'} title="100%" onClick={() => zoomBy(1 / view.current.zoom)}>↺</button>
         <button type="button" className={`cw-iconbtn${lightMode ? ' on' : ''}`} aria-pressed={lightMode} aria-label={t('mat.turnLight')} title={t('mat.turnLightHint')} onClick={() => setLightMode((v) => !v)}>
           ☀
         </button>
