@@ -1079,3 +1079,40 @@ button.cw-sec.cw-fold { width: 100%; border: 0; border-top: 1px solid var(--line
 .cw-command-row .cw-dd { max-height: calc(100vh - 130px); overflow-y: auto; }
 .cw-workarea .cw-lib-side { overflow-x: auto; overflow-y: hidden; }
 .cw-workarea .cw-lib-cats { flex: none; }
+
+/* CocoaMat graph-first workspace: resizable, collapsible bottom preview dock. */
+.cm-docked-main { padding: 6px; gap: 4px; }
+.cm-docked-main > .cm-graph { flex: 1 1 0; min-height: 100px; gap: 5px; }
+.cm-docked-main .cm-flow, .cm-docked-main .cm-lib { border-radius: 3px; }
+.cm-dock-heading, .cm-dock-pane-head, .cm-inspector-heading {
+  display: flex; align-items: center; gap: 6px; padding: 4px 7px; min-height: 26px;
+  background: var(--panel2); border-bottom: 1px solid var(--line); font-size: var(--fs-s);
+}
+.cm-dock-heading { justify-content: space-between; flex: none; }
+.cm-dock-toggle { border: 0; background: transparent; color: var(--fg); font: inherit; cursor: pointer; font-weight: 600; }
+.cm-dock-grip { flex: none; height: 5px; background: var(--line); cursor: ns-resize; touch-action: none; }
+.cm-dock-grip.vertical { width: 5px; height: auto; cursor: ew-resize; }
+.cm-dock-grip:hover, .cm-dock-grip:focus-visible { background: var(--sel); }
+.cm-preview-dock { display: grid; flex: 0 1 36%; min-height: 140px; max-height: 65%; min-width: 0; }
+.cm-dock-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); }
+.cm-dock-pane-head { flex: none; flex-wrap: wrap; justify-content: space-between; }
+.cm-dock-pane-head .cm-viewing { min-height: 0; font-size: var(--fs-s); }
+.cm-dock-preview { flex: 1; min-height: 0; height: auto; border: 0; border-radius: 0; }
+.cm-docked-props { gap: 7px; }
+.cm-inspector-heading { margin: -10px -12px 4px; font-weight: 600; text-transform: uppercase; flex: none; }
+.cm-flat-inspector { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; background: var(--bg); }
+.cm-flat-inspector.full { position: fixed; inset: 0; z-index: 80; }
+.cm-flat-viewport { flex: 1; min-height: 0; overflow: hidden; position: relative; cursor: grab; touch-action: none; background: #171819; }
+.cm-flat-viewport:active { cursor: grabbing; }
+.cm-tile-plane, .cm-tile-boundaries { position: absolute; pointer-events: none; background-repeat: repeat; }
+.cm-tile-boundaries { z-index: 2; background-image: linear-gradient(to right, rgba(255,255,255,.65) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,.65) 1px, transparent 1px); }
+.cm-flat-box.cm-flat-tile { position: absolute; max-width: none; aspect-ratio: 1; }
+.cm-flat-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; flex: none; padding: 3px; background: var(--panel2); border-top: 1px solid var(--line); font-size: var(--fs-s); }
+.cm-flat-toolbar .cw-input { width: auto; max-width: 100%; }
+.cm-flat-toolbar .cw-iconbtn { flex: none; }
+.cm-flat-toolbar .cw-iconbtn[aria-pressed="true"] { color: var(--sel); }
+.cm-flat-spacer { flex: 1; }
+.cm-docked-main .cm-node { border-radius: 3px; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+.cm-docked-main .cm-node-h { border-radius: 2px 2px 0 0; }
+.cm-dock-preview .cw-mats-preview-tools { flex-wrap: wrap; justify-content: flex-end; left: 4px; }
+.cm-preview-zoom-value { display: inline-flex; align-items: center; font-size: var(--fs-s); color: var(--fg); padding: 0 4px; background: rgba(26,26,26,.85); }
