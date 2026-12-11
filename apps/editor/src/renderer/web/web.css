@@ -14,3 +14,37 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
   .cmw .cm-flow-tools .cw-muted { display: none; }
   .cmw .cm-flow-tools button { min-height: 32px; padding: 0 12px; }
 }
+
+/* Keep the new preview workspace usable on small touch screens. The desktop layout stays unchanged. */
+.cmw { padding-bottom: env(safe-area-inset-bottom); }
+.cmw .cm-docked-main .cm-dock-heading { min-height: 32px; }
+@media (pointer: coarse) {
+  .cmw .cm-dock-heading > .cw-muted { display: none; }
+  .cmw .cm-dock-toggle { min-height: 36px; padding: 4px 12px; }
+  .cmw .cm-dock-grip { height: 12px; }
+  .cmw .cm-dock-grip.vertical { width: 12px; height: auto; }
+  .cmw .cm-preview-dock { column-gap: 0; }
+  .cmw .cm-flat-toolbar .cw-iconbtn, .cmw .cm-flat-toolbar select,
+  .cmw .cw-mats-preview-tools .cw-iconbtn, .cmw .cw-mats-tiles { min-height: 34px; min-width: 34px; }
+  .cmw .cm-flat-toolbar { gap: 4px; }
+}
+@media (max-width: 1100px) {
+  .cmw .cw-mats { grid-template-columns: minmax(130px, 18%) minmax(0, 1fr) minmax(170px, 23%); }
+  .cmw .cw-mats.list-shut { grid-template-columns: 44px minmax(0, 1fr) minmax(170px, 23%); }
+  .cmw .cw-screens-side { padding: 6px; }
+  .cmw .cm-inspector-heading { margin: -6px -6px 4px; }
+  .cmw .cm-docked-main .cm-lib { max-width: 38%; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .cmw .cmw-saved { display: none; }
+  .cmw .cw-mats, .cmw .cw-mats.list-shut { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; }
+  .cmw .cw-mats > .cw-screens-side:first-child { flex: none; max-height: 150px; border-bottom: 1px solid var(--line); }
+  .cmw .cw-mats-rail { flex: none; flex-direction: row; padding: 3px 6px; }
+  .cmw .cw-mats-rail-list { flex-direction: row; padding: 0; overflow-x: auto; }
+  .cmw .cm-docked-main { flex: none; height: 76dvh; min-height: 460px; }
+  .cmw .cm-docked-main > .cm-graph { min-height: 180px; }
+  .cmw .cm-docked-props { flex: none; min-height: 220px; overflow: visible; border-left: 0; border-top: 1px solid var(--line); }
+  .cmw .cm-dock-pane-head { padding: 3px; font-size: var(--fs-s); }
+  .cmw .cm-dock-preview .cw-mats-preview-tools { gap: 2px; bottom: 2px; right: 2px; }
+  .cmw .cw-mats-stage { min-height: 320px; }
+}
