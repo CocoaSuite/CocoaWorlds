@@ -275,7 +275,7 @@ export const EXPANDED_NODES: NodeDef[] = [
         "step": 0.005
       }
     ],
-    "glsl": "vec2 q=uv*p_scale;float d=10.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 k=floor(q)+vec2(float(x),float(y));vec2 a=q-k-vec2(.5+.25*mod(k.y,2.),.5);float r=length(a*vec2(1.,1.25));d=min(d,abs(r-.43));}float v=1.-smoothstep(p_width*.35,p_width*.35+.025,d);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);"
+    "glsl": "vec2 q=uv*p_scale;float d=10.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 k=floor(q)+vec2(float(x),float(y));vec2 a=q-k-vec2(.5+.25*mod(mod(k.y,p_scale),2.),.5);float r=length(a*vec2(1.,1.25));d=min(d,abs(r-.43));}float v=1.-smoothstep(p_width*.35,p_width*.35+.025,d);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);"
   },
   {
     "type": "fabricKnit",
@@ -364,7 +364,7 @@ export const EXPANDED_NODES: NodeDef[] = [
         "default": true
       }
     ],
-    "glsl": "vec2 q=uv*p_scale;q.x+=p_stagger*.25*cos(PI*floor(q.y));float d=length(fract(q)-.5);float v=smoothstep(p_hole,p_hole+.02,d);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);"
+    "glsl": "vec2 q=uv*p_scale;q.x+=p_stagger*.25*cos(PI*mod(floor(q.y),p_scale));float d=length(fract(q)-.5);float v=smoothstep(p_hole,p_hole+.02,d);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);"
   },
   {
     "type": "roofShingles",
@@ -436,7 +436,7 @@ export const EXPANDED_NODES: NodeDef[] = [
         "default": 0
       }
     ],
-    "glsl": "vec2 q=uv*vec2(p_columns,p_rows);float row=floor(q.y);q.x+=.5*mod(row,2.);vec2 f=fract(q);float seam=smoothstep(0.,p_width,min(f.x,1.-f.x));float h=hash12(mod(floor(q),vec2(p_columns,p_rows))+seedv(p_seed));float v=seam*(.25+.55*f.y+.2*p_amount*h)*smoothstep(0.,.04,f.y);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);"
+    "glsl": "vec2 q=uv*vec2(p_columns,p_rows);float row=mod(floor(q.y),p_rows);q.x+=.5*mod(row,2.);vec2 f=fract(q);float seam=smoothstep(0.,p_width,min(f.x,1.-f.x));float h=hash12(mod(floor(q),vec2(p_columns,p_rows))+seedv(p_seed));float v=seam*(.25+.55*f.y+.2*p_amount*h)*smoothstep(0.,.04,f.y);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);"
   },
   {
     "type": "directionalDistance",
