@@ -1,0 +1,27 @@
+name: Material regression
+on:
+  pull_request:
+    paths:
+      - 'packages/materials/**'
+      - 'docs/cocoamat/**'
+      - 'tools/test-material-shaders.mjs'
+      - '.github/workflows/material-regression.yml'
+  push:
+    branches: ['materials/expanded-node-library']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:web -w @cocoaworlds/editor
+      - run: CHROME_BIN="$(command -v google-chrome)" node tools/test-material-shaders.mjs
