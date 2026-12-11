@@ -48,3 +48,12 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
   .cmw .cm-dock-preview .cw-mats-preview-tools { gap: 2px; bottom: 2px; right: 2px; }
   .cmw .cw-mats-stage { min-height: 320px; }
 }
+
+/* Native transparent picker is tapped directly; reuse the existing button appearance. */
+.cmw-image-picker { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
+.cmw-image-button { display: flex; flex: 1; pointer-events: none; }
+.cmw-image-button > button { flex: 1; }
+.cmw-image-picker > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.cmw-image-picker:focus-within { outline: 1px solid var(--sel); border-radius: var(--r-m); }
+.cmw .cm-param:has(.cmw-image-picker) { flex-wrap: wrap; }
+@media (pointer: coarse) { .cmw-image-picker { min-height: 36px; } }
