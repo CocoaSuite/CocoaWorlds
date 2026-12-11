@@ -26,9 +26,11 @@ let db: IDBDatabase | null = null;
 function openDb(): Promise<IDBDatabase> {
   return new Promise((ok, fail) => {
     const r = indexedDB.open(DB, 1);
+    const timeout = setTimeout(() => fail(new Error('Browser storage did not respond. Close other Cocoa Materials tabs and reload.')), 10000);
     r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => fail(r.error);
+    r.onsuccess = () => { clearTimeout(timeout); ok(r.result); };
+    r.onerror = () => { clearTimeout(timeout); fail(r.error); };
+    r.onblocked = () => { clearTimeout(timeout); fail(new Error('Browser storage is blocked by another open tab. Close it and reload.')); };
   });
 }
 function put(key: string, value: Uint8Array | string): void {
@@ -44,20 +46,23 @@ function del(key: string): void {
 async function loadAll(): Promise<void> {
   try {
     db = await openDb();
-  } catch {
-    db = null; // Private browsing and the like: works, but nothing is kept.
-    return;
+  } catch (error) {
+    db = null;
+    throw error;
   }
-  await new Promise<void>((ok) => {
+  await new Promise<void>((ok, fail) => {
     const tx = db!.transaction(STORE, 'readonly');
+    const timer = setTimeout(() => { tx.abort(); fail(new Error('Reading saved materials timed out. Reload without clearing site data.')); }, 15000);
+    tx.oncomplete = () => { clearTimeout(timer); ok(); };
+    tx.onerror = tx.onabort = () => { clearTimeout(timer); fail(tx.error ?? new Error('Reading saved materials failed.')); };
     const req = tx.objectStore(STORE).openCursor();
     req.onsuccess = () => {
       const c = req.result;
-      if (!c) return ok();
+      if (!c) return;
       files.set(String(c.key), c.value as Uint8Array | string);
       c.continue();
     };
-    req.onerror = () => ok();
+    req.onerror = () => { clearTimeout(timer); fail(req.error); };
   });
 }
 
