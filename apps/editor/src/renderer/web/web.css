@@ -57,3 +57,31 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
 .cmw-image-picker:focus-within { outline: 1px solid var(--sel); border-radius: var(--r-m); }
 .cmw .cm-param:has(.cmw-image-picker) { flex-wrap: wrap; }
 @media (pointer: coarse) { .cmw-image-picker { min-height: 36px; } }
+
+/* Existing panels and segmented controls, adapted for narrow phone screens. */
+@media (pointer: coarse) {
+  .cmw .cm-flow { touch-action: none; }
+  .cmw .cm-h::after { content: ''; position: absolute; inset: -6px; }
+  .cmw .cm-add-list button { min-height: 36px; }
+  .cmw .cm-lib-show { min-width: 34px; }
+  .cmw .cm-flat-toolbar, .cmw .cw-mats-preview-tools { touch-action: manipulation; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .cmw .cw-mats:has(.cm-docked-main), .cmw .cw-mats.list-shut:has(.cm-docked-main) { display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .cmw .cm-docked-main { flex: 1 1 0; min-height: 0; height: auto; }
+  .cmw .cm-docked-main > .cm-graph { min-height: 80px; }
+  .cmw .cm-mobile-panels { display: flex; flex: none; }
+  .cmw .cm-mobile-preview-switch { display: flex; }
+  .cmw .cw-mats:has(.cm-docked-main) > .cw-screens-side:first-child,
+  .cmw .cw-mats:has(.cm-docked-main) > .cw-mats-rail,
+  .cmw .cw-mats:has(.cm-docked-main) > .cm-docked-props { display: none; }
+  .cmw .cw-mats:has([data-mobile-panel="materials"]) > .cw-screens-side:first-child,
+  .cmw .cw-mats:has([data-mobile-panel="materials"]) > .cw-mats-rail,
+  .cmw .cw-mats:has([data-mobile-panel="properties"]) > .cm-docked-props { display: flex; position: absolute; inset: 43px 0 0; max-height: none; z-index: 30; overflow: auto; background: var(--panel); }
+  .cmw .cm-preview-dock { grid-template-columns: minmax(0, 1fr) !important; }
+  .cmw .cm-preview-dock > .vertical,
+  .cmw .cm-preview-dock[data-mobile-view="3d"] > .cm-dock-2d,
+  .cmw .cm-preview-dock[data-mobile-view="2d"] > .cm-dock-3d { display: none; }
+  .cmw .cm-docked-main .cm-lib { max-width: 65%; }
+  .cmw .cm-dock-pane { overflow: visible; }
+}
