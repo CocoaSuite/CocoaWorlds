@@ -233,3 +233,40 @@ test('material graph: independent bottom previews, tiling, zoom and collapse', a
     await quit(app);
   }
 });
+
+test('touch material graph: duplicate action and preview pinch', async () => {
+  const { userData, projectsDir } = await tempDirs();
+  const { app, page } = await launch(userData, projectsDir);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    await newProject(page, 'Touch materials');
+    await page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab', { name: 'Materials' }).click();
+    await page.getByRole('region', { name: 'Materials', exact: true }).getByRole('button', { name: '+ Graph material' }).click();
+    const flow = page.getByTestId('material-graph');
+    await flow.waitFor();
+    await until(() => page.getByTestId('bake-status').textContent(), 'Baked', 30000);
+    await flow.locator('.react-flow__controls-fitview').click();
+    const noise = flow.locator('.react-flow__node:has(.cm-node[data-node-type="noise"])');
+    const before = await noise.count();
+    await noise.first().locator('.cm-node-h').click();
+    const duplicate = flow.locator('.cm-float-duplicate');
+    await duplicate.waitFor();
+    await duplicate.click();
+    await until(() => noise.count(), before + 1, 4000);
+    const flat = page.getByTestId('flat-viewport');
+    await flat.waitFor();
+    const b = await flat.boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    const zoom = Number(await flat.getAttribute('data-zoom'));
+    const points = d => [{ x: x-d, y, id: 1 }, { x: x+d, y, id: 2 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(12) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(24) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await until(async () => Number(await flat.getAttribute('data-zoom')) > zoom, true, 4000);
+    await shot(page, 'gt06-touch');
+  } finally {
+    await cdp.detach().catch(() => {});
+    await quit(app);
+  }
+});
