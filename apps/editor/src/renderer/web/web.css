@@ -85,3 +85,9 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
   .cmw .cm-docked-main .cm-lib { max-width: 65%; }
   .cmw .cm-dock-pane { overflow: visible; }
 }
+
+@media (pointer: coarse) {
+  .cmw .cm-flat-viewport, .cmw .cw-mats-preview { touch-action: none; }
+  .cmw .cm-flat-viewport, .cmw .cm-flow { overscroll-behavior: contain; }
+  .cmw .cw-mats-slider-num { min-height: 32px; }
+}
