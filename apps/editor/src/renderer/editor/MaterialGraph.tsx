@@ -741,7 +741,8 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
   };
   const [showLib, setShowLib] = useState(() => {
     try {
-      return localStorage.getItem('cw-cm-library') !== 'hidden';
+      const saved = localStorage.getItem('cw-cm-library');
+      return saved === null ? !(window.cocoa.platform === 'web' && matchMedia('(max-width: 700px) and (orientation: portrait)').matches) : saved !== 'hidden';
     } catch {
       return true;
     }
@@ -1929,11 +1930,21 @@ export function GraphWorkspace({
     return () => lg.dispose();
   }, [m.id]);
   const size = liveSize(m);
+  // Moving nodes or comment frames changes only their layout, not their texture values.
+  const evaluationKey = graph ? JSON.stringify({ nodes: graph.nodes.map(({ x: _x, y: _y, ...n }) => n), links: graph.links, exposed: graph.exposed, overrides: m.overrides }) : '';
+  const evaluationRef = useRef(graph);
+  evaluationRef.current = graph;
   useEffect(() => {
-    if (!graph || !live) return;
-    live.run(withOverrides(graph, m.overrides), size);
-    setErrors(new Map(live.errors));
-  }, [graph, live, size, imagesIn, m.overrides]);
+    const current = evaluationRef.current;
+    if (!current || !live) return;
+    const evaluate = () => {
+      live.run(withOverrides(current, m.overrides), size);
+      setErrors(new Map(live.errors));
+    };
+    if (window.cocoa.platform !== 'web') { evaluate(); return; }
+    const timer = window.setTimeout(evaluate, 45);
+    return () => window.clearTimeout(timer);
+  }, [evaluationKey, live, size, imagesIn]);
   // The material's own settings or its baked size changed (an edit or Undo): bake again. (Not on opening it,
   // nor on switching to another material.)
   const lastBake = useRef({ id: m.id, overrides: m.overrides, size: m.bakeSize });
