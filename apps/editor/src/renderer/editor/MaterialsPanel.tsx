@@ -390,8 +390,53 @@ export function Row({ label, children }: { label: string; children: React.ReactN
   );
 }
 
+/** Safari's transparent native range input is unreliable during touch drags in scrollable inspectors.
+ * Keep the native input for keyboard/mouse/accessibility; capture touch and pencil explicitly.
+ */
+function useTouchRange(min: number, max: number, step: number, onChange: (v: number) => void) {
+  const drag = useRef<{ id: number; last: number | null } | null>(null);
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  const apply = (e: React.PointerEvent<HTMLInputElement>) => {
+    const active = drag.current;
+    if (!active || active.id !== e.pointerId) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    if (!b.width || max <= min) return;
+    const at = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width));
+    const v = at === 1 ? max : Math.max(min, Math.min(max, Number((min + Math.round(at * (max - min) / step) * step).toFixed(10))));
+    if (active.last !== v) { active.last = v; latest.current(v); }
+  };
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLInputElement>) => {
+      if (window.cocoa.platform !== 'web' || (e.pointerType !== 'touch' && e.pointerType !== 'pen')) return;
+      if (drag.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      drag.current = { id: e.pointerId, last: null };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      apply(e);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLInputElement>) => {
+      if (drag.current?.id !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      apply(e);
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLInputElement>) => {
+      if (drag.current?.id !== e.pointerId) return;
+      e.preventDefault();
+      apply(e);
+      drag.current = null;
+    },
+    onPointerCancel: (e: React.PointerEvent<HTMLInputElement>) => { if (drag.current?.id === e.pointerId) drag.current = null; },
+    onLostPointerCapture: (e: React.PointerEvent<HTMLInputElement>) => { if (drag.current?.id === e.pointerId) drag.current = null; },
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => { if (!drag.current) latest.current(Number(e.currentTarget.value)); },
+  };
+}
+
 /** A min–max slider with its value beside it; the value can be typed (Enter or leaving the box sets it). */
 export function Slider({ label, value, min = 0, max = 1, step = 0.01, digits, onChange }: { label: string; value: number; min?: number; max?: number; step?: number; digits?: number; onChange: (v: number) => void }) {
+  const touchRange = useTouchRange(min, max, step, onChange);
   const d = digits ?? (step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
   const [text, setText] = useState<string | null>(null);
   // (Escape blurs the box too: the blur must not set what was typed.)
@@ -403,13 +448,14 @@ export function Slider({ label, value, min = 0, max = 1, step = 0.01, digits, on
       return;
     }
     if (text === null) return;
+    if (!text.trim()) { setText(null); return; }
     const v = Number(text.replace(',', '.'));
     setText(null);
     if (Number.isFinite(v) && v !== value) onChange(Math.min(max, Math.max(min, v)));
   };
   return (
     <span className="cw-mats-slider">
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.currentTarget.value))} />
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} {...touchRange} />
       <input
         className="mono cw-mats-slider-num"
         inputMode="decimal"
@@ -441,6 +487,7 @@ export function Slider({ label, value, min = 0, max = 1, step = 0.01, digits, on
  * leaves it). `percent` shows 0–1 as 0–100%.
  */
 export function BarSlider({ label, value, min = 0, max = 1, step = 0.01, digits, percent, onChange }: { label: string; value: number; min?: number; max?: number; step?: number; digits?: number; percent?: boolean; onChange: (v: number) => void }) {
+  const touchRange = useTouchRange(min, max, step, onChange);
   const k = percent ? 100 : 1;
   const d = digits ?? (percent ? 0 : step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
   const shown = `${(value * k).toFixed(d)}${percent ? '%' : ''}`;
@@ -454,7 +501,7 @@ export function BarSlider({ label, value, min = 0, max = 1, step = 0.01, digits,
       cancelled.current = false;
       return;
     }
-    if (typed === null) return;
+    if (typed === null || !typed.replace('%', '').trim()) return;
     const v = Number(typed.replace(',', '.').replace('%', '').trim()) / k;
     if (Number.isFinite(v) && v !== value) onChange(Math.min(max, Math.max(min, v)));
   };
@@ -466,7 +513,7 @@ export function BarSlider({ label, value, min = 0, max = 1, step = 0.01, digits,
       <span className="cw-bar-label" aria-hidden>
         {label}
       </span>
-      <input type="range" className="cw-bar-range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.currentTarget.value))} />
+      <input type="range" className="cw-bar-range" aria-label={label} min={min} max={max} step={step} value={value} {...touchRange} />
       <input
         className="cw-bar-num"
         inputMode="decimal"
@@ -818,7 +865,7 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
     const el = host.current;
     if (!el) return;
     const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, window.cocoa.platform === 'web' && matchMedia('(pointer: coarse)').matches ? 1.5 : 2));
     r.domElement.setAttribute('aria-label', t('mat.preview'));
     r.domElement.setAttribute('data-testid', 'material-preview');
     el.appendChild(r.domElement);
@@ -883,6 +930,7 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
         tr.yaw += dt * 0.35;
         dirty = true;
       }
+      if (!el.clientWidth || !el.clientHeight || document.hidden) return;
       if (tickMaterials(now)) dirty = true;
       if (!dirty) return;
       dirty = false;
