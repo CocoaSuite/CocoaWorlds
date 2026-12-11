@@ -1519,9 +1519,9 @@ function FlatPreview({ id, path, graph }: { id: string | null; path?: string; gr
   const { live } = useContext(GraphCtx);
   const ref = useRef<HTMLCanvasElement>(null);
   const host = useRef<HTMLDivElement>(null);
-  const [tiling, setTiling] = usePreviewPreference('tiling', '1');
-  const [zoom, setZoom] = usePreviewPreference('zoom', 1);
-  const [boundaries, setBoundaries] = usePreviewPreference('boundaries', false);
+  const [tiling, setTiling] = usePreviewPreference<string>('tiling', '1');
+  const [zoom, setZoom] = usePreviewPreference<number>('zoom', 1);
+  const [boundaries, setBoundaries] = usePreviewPreference<boolean>('boundaries', false);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [image, setImage] = useState('');
@@ -1726,7 +1726,7 @@ function PlaceHandles({ path, node }: { path: string; node: GraphNode }) {
 
 /**
  * A graph material's part of the Materials workspace: the graph in the middle, preview and settings on the
- * right. `edit`, `onDuplicate` and `onRemove` work on the material itself.
+ * below it and properties on the right. `edit`, `onDuplicate` and `onRemove` work on the material itself.
  */
 export function GraphWorkspace({
   m,
@@ -1756,9 +1756,9 @@ export function GraphWorkspace({
   const [live, setLive] = useState<LiveGraph | null>(null);
   const [imagesIn, setImagesIn] = useState(0);
   const [sel, setSel] = useState<string[]>([]);
-  const [dockClosed, setDockClosed] = usePreviewPreference('dock-closed', false);
-  const [dockHeight, setDockHeight] = usePreviewPreference('dock-height', 36);
-  const [dockSplit, setDockSplit] = usePreviewPreference('dock-split', 50);
+  const [dockClosed, setDockClosed] = usePreviewPreference<boolean>('dock-closed', false);
+  const [dockHeight, setDockHeight] = usePreviewPreference<number>('dock-height', 36);
+  const [dockSplit, setDockSplit] = usePreviewPreference<number>('dock-split', 50);
   const mainRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const resizeDock = (e: React.PointerEvent<HTMLDivElement>, horizontal: boolean) => {
