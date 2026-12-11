@@ -1,9 +1,9 @@
-# Publishes the web build of Cocoa Materials to GitHub Pages on every push to main.
+# Publishes Cocoa Materials to GitHub Pages. The preview-dock branch is enabled temporarily for the mobile rollout.
 name: Cocoa Materials (web)
 
 on:
   push:
-    branches: [main]
+    branches: [main, ui/cocoamat-preview-dock]
   workflow_dispatch:
 
 permissions:
