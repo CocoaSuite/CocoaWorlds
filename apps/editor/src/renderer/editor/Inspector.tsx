@@ -429,7 +429,7 @@ function BuildingLooks() {
       <p className="cw-hint">{t('insp.buildingLooksHint')}</p>
       {sections.map((sec) => (
         <Field key={sec} label={sec}>
-          <MaterialSelect label={sec} value={looks[sec] ?? ''} onChange={(m) => set(sec, m)} none={t('insp.flatColor')} />
+          <MaterialSelect label={sec} value={looks[sec] ?? ''} onChange={(m) => set(sec, m)} none={t('insp.flatColour')} />
         </Field>
       ))}
     </>
