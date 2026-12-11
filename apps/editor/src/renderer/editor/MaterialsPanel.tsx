@@ -259,9 +259,8 @@ export function MaterialsPanel() {
             </button>
           </span>
         </div>
-        <Button size="sm" onClick={() => fileRef.current?.click()}>
-          {t('mat.fromImage')}
-        </Button>
+        {window.cocoa.platform === 'web' ? <WebImageInput label={t('mat.fromImage')} multiple onFiles={fromImages} /> :
+          <Button size="sm" onClick={() => fileRef.current?.click()}>{t('mat.fromImage')}</Button>}
         <span className="cw-mats-io">
           <Button size="sm" disabled={!mat} onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -494,8 +493,26 @@ export function BarSlider({ label, value, min = 0, max = 1, step = 0.01, digits,
   );
 }
 
+/** A native file input directly receives the tap, including on iOS Safari and installed PWAs. */
+function WebImageInput({ label, multiple = false, onFiles }: { label: string; multiple?: boolean; onFiles: (files: File[]) => void | Promise<void> }) {
+  return <span className="cmw-image-picker">
+    <span className="cmw-image-button" aria-hidden="true"><Button size="sm">{label}</Button></span>
+    <input type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.heic,.heif" multiple={multiple} aria-label={label}
+      onChange={e => {
+        const picked = Array.from(e.currentTarget.files ?? []);
+        e.currentTarget.value = '';
+        if (picked.length) void Promise.resolve(onFiles(picked)).catch(err => useEditor.getState().notify(String(err)));
+      }} />
+  </span>;
+}
+
 export function ImagePick({ label, value, textures, onChange }: { label: string; value: string | undefined; textures: { path: string; name: string }[]; onChange: (v: string | undefined) => void }) {
   const file = useRef<HTMLInputElement>(null);
+  const web = window.cocoa.platform === 'web';
+  const importOne = async (files: File[]) => {
+    const [p] = await useEditor.getState().importAssets('textures', files.slice(0, 1));
+    if (p) onChange(p);
+  };
   return (
     <>
       <select
@@ -515,9 +532,9 @@ export function ImagePick({ label, value, textures, onChange }: { label: string;
           </option>
         ))}
         {value && !textures.some((x) => x.path === value) && <option value={value}>{value.split('/').pop()} ({t('mat.missing')})</option>}
-        <option value={IMPORT_IMAGE}>{t('mat.importImage')}</option>
+        {!web && <option value={IMPORT_IMAGE}>{t('mat.importImage')}</option>}
       </select>
-      <input
+      {web ? <WebImageInput label={t('mat.importImage')} onFiles={importOne} /> : <input
         ref={file}
         type="file"
         accept="image/*"
@@ -526,10 +543,9 @@ export function ImagePick({ label, value, textures, onChange }: { label: string;
           const f = e.currentTarget.files?.[0];
           e.currentTarget.value = '';
           if (!f) return;
-          const [p] = await useEditor.getState().importAssets('textures', [f]);
-          if (p) onChange(p);
+          await importOne([f]);
         }}
-      />
+      />}
     </>
   );
 }
