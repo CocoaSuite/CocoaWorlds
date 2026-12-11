@@ -1687,7 +1687,9 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     if (!session) return [];
     const added: string[] = [];
     for (const f of files) {
-      const r = await window.cocoa.projects.writeAsset(session.dir, kind, f.name, new Uint8Array(await f.arrayBuffer()));
+      try {
+      const picked = window.cocoa.platform === 'web' && kind === 'textures' ? await normalizeWebTexture(f) : f;
+      const r = await window.cocoa.projects.writeAsset(session.dir, kind, picked.name, new Uint8Array(await picked.arrayBuffer()));
       if (!r.ok) {
         get().log('error', 'Assets', r.error);
         get().notify(r.error);
@@ -1695,6 +1697,11 @@ export const useEditor = create<State & Actions>()((set, get) => ({
       }
       added.push(r.value.path);
       get().log('info', 'Assets', `Imported ${f.name} as ${r.value.path}`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        get().log('error', 'Assets', message);
+        get().notify(message);
+      }
     }
     await get().loadAssets();
     return added;
@@ -2077,4 +2084,38 @@ function savedPlayBar(): boolean {
   } catch {
     return true;
   }
+}
+
+
+/** Mobile photo pickers may return a supported image with a missing/mismatched extension, or a HEIF photo.
+ * Keep native PNG/JPEG/WebP bytes intact; convert other browser-decodable images to PNG.
+ */
+async function normalizeWebTexture(file: File): Promise<File> {
+  const extension = file.name.match(/\.[^.]+$/)?.[0].toLowerCase() ?? '';
+  const mime = file.type.toLowerCase();
+  const expected: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
+  const stem = file.name.replace(/\.[^.]+$/, '') || 'image';
+  if (expected[mime]) {
+    const correct = mime === 'image/jpeg' ? ['.jpg', '.jpeg'].includes(extension) : extension === expected[mime];
+    return correct ? file : new File([file], stem + expected[mime], { type: mime });
+  }
+  if (!mime && ['.png', '.jpg', '.jpeg', '.webp'].includes(extension)) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error(file.name + ': this image format cannot be decoded here. Choose a PNG, JPEG or WebP image.'));
+      img.src = url;
+    });
+    if (!img.naturalWidth || !img.naturalHeight) throw Error(file.name + ': empty image.');
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw Error('Cannot convert image.');
+    ctx.drawImage(img, 0, 0);
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Image conversion failed.')), 'image/png'));
+    return new File([blob], stem + '.png', { type: 'image/png' });
+  } finally { URL.revokeObjectURL(url); }
 }
