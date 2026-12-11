@@ -1287,7 +1287,9 @@ function NodeProps({ path, graph, node, onSelect }: { path: string; graph: MatGr
   const textures = useEditor((s) => s.assets.textures).map((x) => ({ path: x.path, name: x.name }));
   const { errors } = useContext(GraphCtx);
   const change = (key: string, v: ParamValue, gesture?: string) => {
-    const next = setParam(graph, node.id, key, v);
+    const current = useGraphs.getState().graphs[path] ?? graph;
+    if (!current.nodes.some(n => n.id === node.id)) return;
+    const next = setParam(current, node.id, key, v);
     const label = `${def.label.en}: ${def.params.find((p) => p.id === key)?.label.en ?? key}`;
     if (gesture) setGraphLive(path, next, label, `${node.id}:${gesture}`);
     else setGraph(path, next, label);
