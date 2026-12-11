@@ -755,6 +755,18 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
     }
   };
 
+  /** Duplicate picked nodes without replacing the user's clipboard. One undo step, including internal wires. */
+  const duplicatePicked = () => {
+    const g = graphRef.current;
+    const keep = nodeClipboard;
+    if (!copyNodes(g, selRef.current)) return;
+    const result = pasteNodes(g, null);
+    nodeClipboard = keep;
+    if (!result) return;
+    setGraph(path, result.graph, 'Duplicate nodes');
+    onSelect(result.ids);
+  };
+
   /** Ctrl+C, X, V, D on the picked nodes (wires between them come along). */
   const clipboardKey = (e: KeyboardEvent): boolean => {
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return false;
@@ -771,16 +783,17 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
       }
       return true;
     }
-    const keep = nodeClipboard;
-    if (k === 'd' && !copyNodes(g, picked)) return true;
+    if (k === 'd') {
+      duplicatePicked();
+      return true;
+    }
     // Pasted where the mouse is (when it is over the graph); duplicates a step off the originals.
     const box = host.current!.getBoundingClientRect();
     const p = pointer.current;
     const inside = p.x >= box.left && p.x <= box.right && p.y >= box.top && p.y <= box.bottom;
-    const r = pasteNodes(g, k === 'v' && inside ? rf.screenToFlowPosition(p) : null);
-    if (k === 'd') nodeClipboard = keep;
+    const r = pasteNodes(g, inside ? rf.screenToFlowPosition(p) : null);
     if (!r) return true;
-    setGraph(path, r.graph, k === 'd' ? 'Duplicate nodes' : 'Paste nodes');
+    setGraph(path, r.graph, 'Paste nodes');
     onSelect(r.ids);
     return true;
   };
@@ -1173,10 +1186,14 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
       )}
       {box && <div className="cm-touch-box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
       {coarse && sel.length > 0 && (
-        <button type="button" className="cm-float-delete" onClick={deletePicked}>
-          {t('cm.delete')}
-          {sel.length > 1 ? ` (${sel.length})` : ''}
-        </button>
+        <div className="cm-float-actions">
+          {graph.nodes.some(n => sel.includes(n.id)) && <button type="button" className="cm-float-duplicate" onClick={duplicatePicked}>
+            {t('mat.duplicate')}{sel.length > 1 ? ' (' + sel.length + ')' : ''}
+          </button>}
+          <button type="button" className="cm-float-delete" onClick={deletePicked}>
+            {t('cm.delete')}{sel.length > 1 ? ' (' + sel.length + ')' : ''}
+          </button>
+        </div>
       )}
       {menu && <AddMenu at={menu} onPick={(type) => add(type, menu.flow)} onClose={() => setMenu(null)} />}
     </div>
