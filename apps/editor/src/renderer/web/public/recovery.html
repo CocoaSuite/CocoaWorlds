@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>Cocoa Materials recovery</title>
+<style>body{background:#121212;color:#ddd;font:15px system-ui;margin:24px auto;padding:0 16px;max-width:480px}button{background:#292929;color:inherit;border:1px solid #555;border-radius:4px;font:inherit;padding:10px 14px}p{line-height:1.5}</style>
+<h2>Cocoa Materials recovery</h2><p>This refreshes application files only. Your saved materials and textures in IndexedDB are not deleted.</p>
+<button id="repair">Refresh editor</button><p id="status" role="status"></p>
+<script>
+document.getElementById('repair').onclick=async function(){
+ var status=document.getElementById('status');this.disabled=true;
+ try{
+  var scope=new URL('./',location.href).href;
+  if('serviceWorker' in navigator){var rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.filter(function(r){return r.scope===scope}).map(function(r){return r.unregister()}))}
+  if('caches' in window){var keys=await caches.keys();await Promise.all(keys.filter(function(k){return k.indexOf('cocoa-materials-')===0}).map(function(k){return caches.delete(k)}))}
+  status.textContent='Opening editor…';
+  location.replace(new URL('./?refresh='+Date.now(),location.href).href);
+ }catch(e){status.textContent=String(e);this.disabled=false;}
+};
+</script></html>
