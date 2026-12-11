@@ -1496,22 +1496,129 @@ function GraphMaterialProps({
   );
 }
 
-/** The picked node's picture, flat (or the material's colour when nothing is picked). */
+/** Local workspace preference, independent of the serialized material. */
+function usePreviewPreference<T extends string | number | boolean>(key: string, fallback: T) {
+  const name = 'cw-cm-preview-' + key;
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const stored = localStorage.getItem(name);
+      if (stored === null) return fallback;
+      const v = JSON.parse(stored);
+      return typeof v === typeof fallback ? v as T : fallback;
+    } catch { return fallback; }
+  });
+  const change = useCallback((next: T) => {
+    setValue(next);
+    try { localStorage.setItem(name, JSON.stringify(next)); } catch { /* storage unavailable */ }
+  }, [name]);
+  return [value, change] as const;
+}
+
+/** Independent texture inspector; repeats are display-only copies of the live node image. */
 function FlatPreview({ id, path, graph }: { id: string | null; path?: string; graph?: MatGraph }) {
   const { live } = useContext(GraphCtx);
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    if (!live || !id || !ref.current) return;
-    const c = ref.current;
-    live.paint(id, c);
-    return live.onDrawn(() => live.paint(id, c));
-  }, [live, id]);
-  if (!id) return <div className="cw-muted cw-screens-empty">{t('cm.pickForFlat')}</div>;
+  const host = useRef<HTMLDivElement>(null);
+  const [tiling, setTiling] = usePreviewPreference('tiling', '1');
+  const [zoom, setZoom] = usePreviewPreference('zoom', 1);
+  const [boundaries, setBoundaries] = usePreviewPreference('boundaries', false);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [image, setImage] = useState('');
+  const [full, setFull] = useState(false);
+  const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const node = graph?.nodes.find((n) => n.id === id);
+  const handles = node?.type === 'freeTransform' && !!path;
+  const count = ['1', '2', '3', '5', '9', 'infinite'].includes(tiling) ? tiling : '1';
+  const scale = clampTo(Number.isFinite(zoom) ? zoom : 1, .125, 16);
+  const n = count === 'infinite' ? 3 : Number(count);
+  const base = Math.max(1, Math.min(size.w, size.h) - (handles ? 36 : 12)) / n;
+  const tile = base * scale;
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const resize = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    resize();
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!live || !id || !ref.current) { setImage(''); return; }
+    const c = ref.current;
+    const draw = () => {
+      live.paint(id, c);
+      if (count !== '1') setImage(c.toDataURL());
+    };
+    draw();
+    return live.onDrawn(draw);
+  }, [live, id, count]);
+  useEffect(() => {
+    if (!full) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [full]);
+  const zoomAt = (next: number, x = 0, y = 0) => {
+    const v = clampTo(next, .125, 16);
+    const k = v / scale;
+    setOffset(o => ({ x: x - (x - o.x) * k, y: y - (y - o.y) * k }));
+    setZoom(v);
+  };
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      const b = el.getBoundingClientRect();
+      zoomAt(scale * Math.exp(-e.deltaY * .0015), e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [scale, setZoom]);
+  const reset = () => { setZoom(1); setOffset({ x: 0, y: 0 }); };
+  const cx = size.w / 2 + offset.x, cy = size.h / 2 + offset.y;
+  const originX = cx - n * tile / 2, originY = cy - n * tile / 2;
+  const infinite = count === 'infinite';
+  const tileIndex = Math.floor((n - 1) / 2);
+  const tileX = originX + tileIndex * tile, tileY = originY + tileIndex * tile;
+  const planeStyle: React.CSSProperties = infinite ? { inset: 0, backgroundPosition: originX + 'px ' + originY + 'px' } :
+    { left: originX, top: originY, width: n * tile, height: n * tile };
   return (
-    <div className="cm-flat-box">
-      <canvas ref={ref} width={512} height={512} className="cm-flat" data-testid="node-preview" aria-label={t('cm.flat')} />
-      {node?.type === 'freeTransform' && path && <PlaceHandles path={path} node={node} />}
+    <div className={'cm-flat-inspector' + (full ? ' full' : '')}>
+      <div ref={host} className="cm-flat-viewport" data-testid="flat-viewport" data-tiling={count} data-zoom={Math.round(scale * 100)}
+        onContextMenu={e => e.preventDefault()}
+        onPointerDown={e => {
+          if (e.button !== 1 && e.button !== 2 && (e.button !== 0 || (e.target as Element).closest('.cm-place'))) return;
+          e.preventDefault();
+          drag.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={e => { const d = drag.current; if (d) setOffset({ x: d.ox + e.clientX - d.x, y: d.oy + e.clientY - d.y }); }}
+        onLostPointerCapture={() => { drag.current = null; }}>
+        {id ? <>
+          {count !== '1' && <div className="cm-tile-plane" style={{ ...planeStyle, backgroundImage: image ? 'url(' + image + ')' : undefined, backgroundSize: tile + 'px ' + tile + 'px' }} />}
+          <div className="cm-flat-box cm-flat-tile" style={{ left: tileX, top: tileY, width: tile, height: tile }}>
+            <canvas ref={ref} width={512} height={512} className="cm-flat" data-testid="node-preview" aria-label={t('cm.flat')} />
+            {handles && path && node && <PlaceHandles path={path} node={node} />}
+          </div>
+          {boundaries && <div className="cm-tile-boundaries" style={{ ...planeStyle, backgroundSize: tile + 'px ' + tile + 'px' }} />}
+        </> : <div className="cw-muted cw-screens-empty">{t('cm.pickForFlat')}</div>}
+      </div>
+      <div className="cm-flat-toolbar">
+        <select className="cw-input" aria-label={say({ en: '2D tiling', ru: 'Повторение 2D' })} value={count}
+          onChange={e => { setTiling(e.currentTarget.value); setOffset({ x: 0, y: 0 }); }}>
+          {['1','2','3','5','9','infinite'].map(k => <option key={k} value={k}>{k === 'infinite' ? say({ en: 'Infinite', ru: 'Бесконечно' }) : k + '×' + k}</option>)}
+        </select>
+        <button type="button" className="cw-iconbtn" aria-label={say({ en: 'Tile boundaries', ru: 'Границы плиток' })} aria-pressed={boundaries} onClick={() => setBoundaries(!boundaries)}>▦</button>
+        <span className="cm-flat-spacer" />
+        <button type="button" className="cw-iconbtn" aria-label={t('mat.zoomOut')} onClick={() => zoomAt(scale / 1.25)}>−</button>
+        <span className="mono" data-testid="flat-zoom">{Math.round(scale * 100)}%</span>
+        <button type="button" className="cw-iconbtn" aria-label={t('mat.zoomIn')} onClick={() => zoomAt(scale * 1.25)}>+</button>
+        <button type="button" className="cw-iconbtn" aria-label={say({ en: 'Fit 2D view', ru: 'Вписать 2D' })} onClick={reset}>↺</button>
+        <button type="button" className="cw-iconbtn" aria-label={full ? t('mat.exitFull') : t('mat.full')} onClick={() => setFull(!full)}>{full ? '✕' : '⛶'}</button>
+      </div>
     </div>
   );
 }
@@ -1523,7 +1630,7 @@ const turnOf = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
 /**
  * Handles over a Free transform node's flat picture: drag the box to move it (it wraps around the edges), a
  * corner to size it from its middle (Shift keeps its shape), the round handle to turn it (Shift: 15° steps),
- * the wheel to size it.
+ * Alt+wheel to size it (plain wheel zooms the preview).
  */
 function PlaceHandles({ path, node }: { path: string; node: GraphNode }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -1593,6 +1700,7 @@ function PlaceHandles({ path, node }: { path: string; node: GraphNode }) {
     const el = ref.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
+      if (!e.altKey) return; // plain wheel zooms the inspector; Alt+wheel sizes the transform
       e.preventDefault();
       const k = Math.exp(-e.deltaY * 0.0015);
       const q = paramsOf(useGraphs.getState().graphs[path]?.nodes.find((n) => n.id === node.id) ?? node);
@@ -1648,12 +1756,47 @@ export function GraphWorkspace({
   const [live, setLive] = useState<LiveGraph | null>(null);
   const [imagesIn, setImagesIn] = useState(0);
   const [sel, setSel] = useState<string[]>([]);
-  const [view, setView] = useState<'3d' | 'flat'>('3d');
+  const [dockClosed, setDockClosed] = usePreviewPreference('dock-closed', false);
+  const [dockHeight, setDockHeight] = usePreviewPreference('dock-height', 36);
+  const [dockSplit, setDockSplit] = usePreviewPreference('dock-split', 50);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const resizeDock = (e: React.PointerEvent<HTMLDivElement>, horizontal: boolean) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const box = (horizontal ? dockRef.current : mainRef.current)?.getBoundingClientRect();
+    if (!box) return;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      if (horizontal) setDockSplit(clampTo((ev.clientX - box.left) / box.width * 100, 25, 75));
+      else setDockHeight(clampTo((box.bottom - ev.clientY) / box.height * 100, 24, 65));
+    };
+    const end = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('lostpointercapture', end);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('lostpointercapture', end);
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyP' && !e.repeat) {
+        e.preventDefault();
+        setDockClosed(!dockClosed);
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [dockClosed, setDockClosed]);
   const [shape, setShape] = useState<Shape>('sphere');
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   /** The node the preview is kept on, apart from the one picked for changing. */
   const [viewed, setViewed] = useState<string | null>(null);
-  const toggleView = useCallback((id: string) => setViewed((v) => (v === id ? null : id)), []);
+  const toggleView = useCallback((id: string) => {
+    setViewed((v) => (v === id ? null : id));
+    setDockClosed(false);
+  }, [setDockClosed]);
 
   useEffect(() => void loadGraph(path), [path]);
   useEffect(() => {
@@ -1688,13 +1831,13 @@ export function GraphWorkspace({
   // Picking a Free transform shows its picture flat, where its handles are.
   const pickedType = node?.type;
   useEffect(() => {
-    if (pickedType === 'freeTransform') setView('flat');
-  }, [node?.id, pickedType]);
+    if (pickedType === 'freeTransform') setDockClosed(false);
+  }, [node?.id, pickedType, setDockClosed]);
   const status = baking === 'baking' ? t('cm.baking') : baking === 'waiting' ? t('cm.waiting') : baking === 'failed' ? t('cm.bakeFailed') : t('cm.baked');
 
   return (
     <GraphCtx.Provider value={{ live, errors, viewed: viewedNode?.id ?? null, toggleView }}>
-      <div className="cw-screens-main cm-main">
+      <div className="cw-screens-main cm-main cm-docked-main" ref={mainRef}>
         <div className="cw-screens-tools">
           {tools}
           <span className={`cm-bake ${baking ?? 'done'}`} data-testid="bake-status">
@@ -1715,53 +1858,50 @@ export function GraphWorkspace({
         ) : (
           <div className="cw-muted cw-screens-empty">{t('cm.loading')}</div>
         )}
-      </div>
-      <aside className="cw-screens-side right cm-side" aria-label={t('mat.settings')}>
-        {viewedNode && viewedDef ? (
-          <div className="cm-preview-tools cm-viewing" data-testid="preview-kept">
-            <span>
-              <i className={`cm-dot g-${viewedDef.group}`} />
-              {t('cm.viewing')} <strong>{say(viewedDef.label)}</strong>
-            </span>
-            <Button size="sm" onClick={() => setViewed(null)}>
-              {t('cm.unlockView')}
-            </Button>
+        <div className="cm-dock-heading">
+          <button type="button" className="cm-dock-toggle" data-testid="preview-dock-toggle" aria-expanded={!dockClosed}
+            title="Ctrl+Shift+P" onClick={() => setDockClosed(!dockClosed)}>
+            {dockClosed ? '▸' : '▾'} {say({ en: 'Previews', ru: 'Предпросмотр' })}
+          </button>
+          <span className="cw-muted">Ctrl+Shift+P</span>
+        </div>
+        {!dockClosed && <>
+          <div className="cm-dock-grip" role="separator" aria-orientation="horizontal" aria-label={say({ en: 'Resize preview dock', ru: 'Размер панели просмотра' })}
+            tabIndex={0} onPointerDown={(e) => resizeDock(e, false)}
+            onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setDockHeight(clampTo(dockHeight + (e.key === 'ArrowUp' ? 5 : -5), 24, 65)); } }} />
+          <div className="cm-preview-dock" data-testid="preview-dock" ref={dockRef}
+            style={{ flexBasis: dockHeight + '%', gridTemplateColumns: 'minmax(0, ' + dockSplit + 'fr) 5px minmax(0, ' + (100 - dockSplit) + 'fr)' }}>
+            <section className="cm-dock-pane" aria-label={t('cm.on3d')}>
+              <header className="cm-dock-pane-head">
+                <strong>{t('cm.on3d')}</strong>
+                <Segmented<Shape> label={t('mat.shape')} value={shape} onChange={setShape}
+                  options={[
+                    { value: 'sphere', label: t('mat.sphere') },
+                    { value: 'cube', label: t('mat.cube') },
+                    { value: 'wall', label: t('mat.wall') },
+                    { value: 'model', label: t('mat.model') },
+                  ]} />
+              </header>
+              <div className="cm-preview cm-dock-preview"><MaterialPreview id={m.id} shape={shape} /></div>
+            </section>
+            <div className="cm-dock-grip vertical" role="separator" aria-orientation="vertical" aria-label={say({ en: 'Resize preview split', ru: 'Ширина предпросмотра' })}
+              tabIndex={0} onPointerDown={(e) => resizeDock(e, true)}
+              onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setDockSplit(clampTo(dockSplit + (e.key === 'ArrowLeft' ? -5 : 5), 25, 75)); } }} />
+            <section className="cm-dock-pane" aria-label={t('cm.flat')}>
+              <header className="cm-dock-pane-head">
+                <strong>{t('cm.flat')}</strong>
+                {viewedNode && viewedDef ? <div className="cm-preview-tools cm-viewing" data-testid="preview-kept">
+                  <span><i className={'cm-dot g-' + viewedDef.group} /> {t('cm.viewing')} <strong>{say(viewedDef.label)}</strong></span>
+                  <Button size="sm" onClick={() => setViewed(null)}>{t('cm.unlockView')}</Button>
+                </div> : <span className="cw-muted">{node ? say(nodeDef(node.type)?.label ?? { en: node.type, ru: node.type }) : t('mat.preview')}</span>}
+              </header>
+              <FlatPreview id={viewedNode?.id ?? node?.id ?? graph?.nodes.find((n) => n.type === 'outColor')?.id ?? null} path={path} graph={graph} />
+            </section>
           </div>
-        ) : (
-        <div className="cm-preview-tools">
-          <Segmented<'3d' | 'flat'>
-            label={t('cm.previewKind')}
-            value={view}
-            onChange={setView}
-            options={[
-              { value: '3d', label: t('cm.on3d') },
-              { value: 'flat', label: t('cm.flat') },
-            ]}
-          />
-          {view === '3d' && (
-            <Segmented<Shape>
-              label={t('mat.shape')}
-              value={shape}
-              onChange={setShape}
-              options={[
-                { value: 'sphere', label: t('mat.sphere') },
-                { value: 'cube', label: t('mat.cube') },
-                { value: 'wall', label: t('mat.wall') },
-                { value: 'model', label: t('mat.model') },
-              ]}
-            />
-          )}
-        </div>
-        )}
-        <div className="cm-preview">
-          {viewedNode ? (
-            <FlatPreview id={viewedNode.id} path={path} graph={graph} />
-          ) : view === '3d' ? (
-            <MaterialPreview id={m.id} shape={shape} />
-          ) : (
-            <FlatPreview id={node?.id ?? graph?.nodes.find((n) => n.type === 'outColor')?.id ?? null} path={path} graph={graph} />
-          )}
-        </div>
+        </>}
+      </div>
+      <aside className="cw-screens-side right cm-side cm-docked-props" aria-label={t('mat.settings')}>
+        <div className="cm-inspector-heading">{say({ en: 'Properties', ru: 'Свойства' })}</div>
         {node && graph ? <NodeProps path={path} graph={graph} node={node} onSelect={setSel} /> : <GraphMaterialProps m={m} graph={graph} edit={edit} onDuplicate={onDuplicate} onVariant={onVariant} onRemove={onRemove} used={used} />}
       </aside>
     </GraphCtx.Provider>
