@@ -1601,6 +1601,10 @@ function FlatPreview({ id, path, graph }: { id: string | null; path?: string; gr
   const [image, setImage] = useState('');
   const [full, setFull] = useState(false);
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; x: number; y: number; zoom: number; ox: number; oy: number } | null>(null);
+  const tap = useRef<{ x: number; y: number; at: number } | null>(null);
+  const tapOrigin = useRef<{ x: number; y: number; at: number } | null>(null);
   const node = graph?.nodes.find((n) => n.id === id);
   const handles = node?.type === 'freeTransform' && !!path;
   const count = ['1', '2', '3', '5', '9', 'infinite'].includes(tiling) ? tiling : '1';
@@ -1652,6 +1656,23 @@ function FlatPreview({ id, path, graph }: { id: string | null; path?: string; gr
     return () => el.removeEventListener('wheel', wheel);
   }, [scale, setZoom]);
   const reset = () => { setZoom(1); setOffset({ x: 0, y: 0 }); };
+  const touchEnd = (e: React.PointerEvent) => {
+    const wasPinch = !!pinch.current;
+    if (e.pointerType === 'touch') {
+      touches.current.delete(e.pointerId);
+      if (!touches.current.size) pinch.current = null;
+      if (!wasPinch && e.type === 'pointerup' && tapOrigin.current) {
+        const first = tapOrigin.current;
+        if (performance.now() - first.at < 300 && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 10) {
+          const prev = tap.current;
+          if (prev && performance.now() - prev.at < 400 && Math.hypot(prev.x - e.clientX, prev.y - e.clientY) < 35) { reset(); tap.current = null; }
+          else tap.current = { x: e.clientX, y: e.clientY, at: performance.now() };
+        } else tap.current = null;
+      }
+      tapOrigin.current = null;
+    }
+    drag.current = null;
+  };
   const cx = size.w / 2 + offset.x, cy = size.h / 2 + offset.y;
   const originX = cx - n * tile / 2, originY = cy - n * tile / 2;
   const infinite = count === 'infinite';
@@ -1666,11 +1687,35 @@ function FlatPreview({ id, path, graph }: { id: string | null; path?: string; gr
         onPointerDown={e => {
           if (e.button !== 1 && e.button !== 2 && (e.button !== 0 || (e.target as Element).closest('.cm-place'))) return;
           e.preventDefault();
-          drag.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+          if (e.pointerType === 'touch') {
+            touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touches.current.size === 2) {
+              const [a, b] = Array.from(touches.current.values());
+              if (a && b) pinch.current = { distance: Math.max(1, Math.hypot(a.x-b.x,a.y-b.y)), x: (a.x+b.x)/2, y: (a.y+b.y)/2, zoom: scale, ox: offset.x, oy: offset.y };
+              drag.current = null; tap.current = null; tapOrigin.current = null;
+            } else if (touches.current.size === 1) tapOrigin.current = { x: e.clientX, y: e.clientY, at: performance.now() };
+          }
+          if (!pinch.current) drag.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
-        onPointerMove={e => { const d = drag.current; if (d) setOffset({ x: d.ox + e.clientX - d.x, y: d.oy + e.clientY - d.y }); }}
-        onLostPointerCapture={() => { drag.current = null; }}>
+        onPointerMove={e => {
+          if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          const p = pinch.current;
+          if (p) {
+            const [a,b] = Array.from(touches.current.values());
+            if (!a || !b) return;
+            const b0 = e.currentTarget.getBoundingClientRect();
+            const next = clampTo(p.zoom * Math.hypot(a.x-b.x,a.y-b.y) / p.distance, .125, 16);
+            const k = next / p.zoom;
+            const x = (a.x+b.x)/2-b0.left-b0.width/2, y = (a.y+b.y)/2-b0.top-b0.height/2;
+            setOffset({ x: x-(p.x-b0.left-b0.width/2-p.ox)*k, y: y-(p.y-b0.top-b0.height/2-p.oy)*k });
+            setZoom(next);
+          } else {
+            const d = drag.current;
+            if (d) setOffset({ x: d.ox + e.clientX - d.x, y: d.oy + e.clientY - d.y });
+          }
+        }}
+        onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onDoubleClick={reset}>
         {id ? <>
           {count !== '1' && <div className="cm-tile-plane" style={{ ...planeStyle, backgroundImage: image ? 'url(' + image + ')' : undefined, backgroundSize: tile + 'px ' + tile + 'px' }} />}
           <div className="cm-flat-box cm-flat-tile" style={{ left: tileX, top: tileY, width: tile, height: tile }}>
