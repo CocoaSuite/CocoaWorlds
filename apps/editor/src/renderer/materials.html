@@ -13,9 +13,37 @@
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon-180.png" />
     <title>Cocoa Materials</title>
+    <style>
+      html,body{margin:0;background:#121212;color:#ddd;font:14px system-ui,sans-serif}
+      #boot-status{padding:24px;max-width:480px;margin:12vh auto 0}
+      #boot-status button{font:inherit;color:inherit;background:#292929;border:1px solid #555;border-radius:4px;padding:8px 12px;margin-top:12px}
+      #boot-detail{white-space:pre-wrap;overflow-wrap:anywhere;color:#aaa}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot-status"><strong>Cocoa Materials</strong><p id="boot-detail">Loading editor…</p><button id="boot-retry" type="button" hidden>Reload editor (keep materials)</button></div></div>
+    <script>
+      (function(){
+        var timer=setTimeout(function(){report('Startup is taking longer than expected. Reload the editor if it does not open.');},15000);
+        function report(message){
+          var detail=document.getElementById('boot-detail'),retry=document.getElementById('boot-retry');
+          if(detail)detail.textContent=message;
+          if(retry)retry.hidden=false;
+        }
+        window.cocoaBootStatus=report;
+        window.cocoaBootReady=function(){clearTimeout(timer);};
+        window.addEventListener('error',function(e){if(document.getElementById('boot-status'))report(e.message||'A required editor file could not load.');},true);
+        window.addEventListener('unhandledrejection',function(e){if(document.getElementById('boot-status'))report(String(e.reason));});
+        document.getElementById('boot-retry').onclick=async function(){
+          report('Refreshing application files…');
+          try{
+            if('serviceWorker' in navigator){var registrations=await navigator.serviceWorker.getRegistrations();await Promise.all(registrations.filter(function(r){return r.scope===new URL('./',location.href).href;}).map(function(r){return r.unregister();}));}
+            if('caches' in window){var keys=await caches.keys();await Promise.all(keys.filter(function(k){return k.indexOf('cocoa-materials-')===0;}).map(function(k){return caches.delete(k);}));}
+          }catch(e){}
+          location.replace(new URL('./?refresh='+Date.now(),location.href).href);
+        };
+      })();
+    </script>
     <script type="module" src="./web/main.tsx"></script>
   </body>
 </html>
