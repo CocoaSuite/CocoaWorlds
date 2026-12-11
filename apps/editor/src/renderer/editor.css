@@ -1116,3 +1116,9 @@ button.cw-sec.cw-fold { width: 100%; border: 0; border-top: 1px solid var(--line
 .cm-docked-main .cm-node-h { border-radius: 2px 2px 0 0; }
 .cm-dock-preview .cw-mats-preview-tools { flex-wrap: wrap; justify-content: flex-end; left: 4px; }
 .cm-preview-zoom-value { display: inline-flex; align-items: center; font-size: var(--fs-s); color: var(--fg); padding: 0 4px; background: rgba(26,26,26,.85); }
+
+/* Keep the existing touch action pill styling; group Duplicate and Delete side by side. */
+.cm-float-actions { position: absolute; left: 50%; bottom: 16px; z-index: 16; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 12px); }
+.cm-float-actions .cm-float-delete, .cm-float-actions .cm-float-duplicate { position: static; transform: none; min-height: 44px; padding: 0 16px; white-space: nowrap; font: inherit; font-size: var(--fs-l); }
+.cm-float-duplicate { border: 1px solid var(--line); border-radius: 22px; background: rgba(26,26,26,.92); color: var(--fg); }
+.cm-float-duplicate:active { background: var(--panel2); }
