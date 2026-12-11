@@ -15,6 +15,13 @@ async function boot(): Promise<void> {
   st.openSession(openedProject());
   useEditor.setState({ workspace: 'materials' });
   createRoot(document.getElementById('root')!).render(<WebApp />);
+  (window as Window & { cocoaBootReady?: () => void }).cocoaBootReady?.();
   if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
-void boot();
+void boot().catch((error: unknown) => {
+  console.error('Cocoa Materials startup failed', error);
+  const status = document.getElementById('boot-detail');
+  const retry = document.getElementById('boot-retry');
+  if (status) status.textContent = error instanceof Error ? error.message : String(error);
+  if (retry) retry.hidden = false;
+});
