@@ -91,3 +91,80 @@ input, textarea, [contenteditable] { -webkit-user-select: text; user-select: tex
   .cmw .cm-flat-viewport, .cmw .cm-flow { overscroll-behavior: contain; }
   .cmw .cw-mats-slider-num { min-height: 32px; }
 }
+
+/* The web workspace is a viewport-sized application, not a scrolling document. */
+html, body { width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0; }
+#root { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+.cmw { width: 100%; height: 100%; height: 100dvh; max-height: 100%; min-height: 0; min-width: 0; overflow: hidden; }
+.cmw > .cw-mats { min-height: 0; min-width: 0; max-height: 100%; overflow: hidden; }
+.cmw .cw-screens-main, .cmw .cm-graph, .cmw .cm-flow { min-height: 0; min-width: 0; }
+.cmw .cw-screens-side, .cmw .cm-lib-list, .cmw .cm-add-list, .cmw .cw-mats-rail-list {
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+}
+.cmw .cw-screens-side > *, .cmw .cw-screens-props > * { flex-shrink: 0; }
+.cmw .cm-flow, .cmw .cm-flat-viewport, .cmw .cw-mats-preview, .cmw .cw-mats-preview canvas { touch-action: none; }
+.cmw .cm-dock-heading { min-width: 0; cursor: pointer; }
+.cmw .cm-dock-toggle { flex: 1; min-width: 0; min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; align-self: stretch; }
+.cmw .cm-float-choices { display: flex; gap: 4px; flex-shrink: 0; }
+.cmw .cm-float-choices button { min-height: 34px; }
+.cmw .cm-preview-dock.cm-floating-preview {
+  position: fixed; z-index: 70; display: flex; flex-direction: column;
+  min-height: 0; max-height: calc(100dvh - 16px); max-width: calc(100vw - 16px);
+  border: 1px solid var(--line); border-radius: var(--r-m); background: var(--panel);
+  box-shadow: 0 8px 28px rgba(0,0,0,.5); overflow: visible;
+}
+.cmw .cm-floating-preview > .cm-dock-pane { display: flex !important; flex: 1 1 0; min-height: 0; }
+.cmw .cm-float-title { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--panel2); border-bottom: 1px solid var(--line); touch-action: none; cursor: move; flex: none; }
+.cmw .cm-float-title strong { flex: 1; min-width: 0; }
+.cmw .cm-float-title .cw-iconbtn { min-width: 34px; min-height: 34px; }
+.cmw .cm-float-resize { position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; display: flex; align-items: end; justify-content: end; padding: 2px; cursor: nwse-resize; touch-action: none; color: var(--mute); background: var(--panel); border-radius: var(--r-s); z-index: 3; }
+.cmw .cm-floating-preview .cm-flat-toolbar, .cmw .cm-floating-preview .cw-mats-preview-tools { padding-right: 25px; }
+.cmw .cm-floating-preview:has(.full) { z-index: 81; }
+.cmw .cm-floating-preview:has(.full) .cm-float-resize { display: none; }
+
+@media (pointer: coarse) {
+  .cmw .cm-dock-key { display: none; }
+  .cmw .cw-bar-slider { height: 36px; }
+  .cmw .cw-bar-label { line-height: 36px; }
+  .cmw .cw-bar-num { height: 30px; font-size: 16px; }
+  .cmw .cw-bar-range, .cmw .cw-mats-slider input[type=range] { touch-action: none; }
+  .cmw .cw-mats-slider input[type=range] { min-height: 34px; margin: 0; }
+  .cmw .cw-mats-slider input.cw-mats-slider-num { width: 62px; font-size: 16px; }
+  .cmw .cw-sw { width: 48px; height: 36px; touch-action: manipulation; }
+  .cmw .cw-sw input { z-index: 2; width: 100%; height: 100%; inset: 0; margin: 0; touch-action: manipulation; }
+  .cmw .cw-sw i { inset: 6px 3px; }
+  .cmw .cw-input, .cmw input[type=text], .cmw input[type=number], .cmw textarea, .cmw select { font-size: 16px; }
+  .cmw button, .cmw .cw-sw { -webkit-touch-callout: none; }
+  .cmw .cm-dock-grip.vertical { width: 5px; position: relative; }
+  .cmw .cm-dock-grip.vertical::before { content: ''; position: absolute; inset: 0 -5px; z-index: 2; }
+}
+/* iPad split view and portrait: use the graph as the primary workspace rather than squeeze three columns. */
+@media (max-width: 950px) and (orientation: portrait), (max-width: 760px) and (orientation: landscape) {
+  .cmw .cw-mats:has(.cm-docked-main), .cmw .cw-mats.list-shut:has(.cm-docked-main) { display: flex; flex-direction: column; position: relative; overflow: hidden; }
+  .cmw .cm-docked-main { flex: 1 1 0; min-height: 0; height: auto; }
+  .cmw .cm-mobile-panels { display: flex; flex: none; }
+  .cmw .cm-mobile-preview-switch { display: flex; }
+  .cmw .cw-mats:has(.cm-docked-main) > .cw-screens-side:first-child,
+  .cmw .cw-mats:has(.cm-docked-main) > .cw-mats-rail,
+  .cmw .cw-mats:has(.cm-docked-main) > .cm-docked-props { display: none; }
+  .cmw .cw-mats:has([data-mobile-panel="materials"]) > .cw-screens-side:first-child,
+  .cmw .cw-mats:has([data-mobile-panel="materials"]) > .cw-mats-rail,
+  .cmw .cw-mats:has([data-mobile-panel="properties"]) > .cm-docked-props { display: flex; position: absolute; inset: 43px 0 0; min-height: 0; max-height: none; z-index: 30; overflow: auto; background: var(--panel); }
+  .cmw .cm-preview-dock:not(.cm-floating-preview) { grid-template-columns: minmax(0,1fr) !important; }
+  .cmw .cm-preview-dock:not(.cm-floating-preview) > .vertical,
+  .cmw .cm-preview-dock:not(.cm-floating-preview)[data-mobile-view="3d"] > .cm-dock-2d,
+  .cmw .cm-preview-dock:not(.cm-floating-preview)[data-mobile-view="2d"] > .cm-dock-3d { display: none; }
+}
+@media (min-width: 951px) and (pointer: coarse) {
+  .cmw .cw-mats { grid-template-columns: minmax(145px, 17%) minmax(0,1fr) minmax(220px,24%); }
+  .cmw .cw-mats.list-shut { grid-template-columns: 44px minmax(0,1fr) minmax(220px,24%); }
+  .cmw .cm-lib { max-width: 30%; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .cmw .cw-mats:not(:has(.cm-docked-main)) { display: grid; grid-template-columns: minmax(100px,30%) minmax(0,1fr); grid-template-rows: minmax(100px,42%) minmax(0,1fr); overflow: hidden; }
+  .cmw .cw-mats:not(:has(.cm-docked-main)) > .cw-screens-side { min-height: 0; max-height: none; overflow: auto; }
+  .cmw .cw-mats:not(:has(.cm-docked-main)) > .cw-screens-side.right { grid-column: 1/-1; }
+  .cmw .cw-mats-stage { min-height: 0; }
+  .cmw .cm-floating-preview .cm-dock-pane { overflow: hidden; }
+}
