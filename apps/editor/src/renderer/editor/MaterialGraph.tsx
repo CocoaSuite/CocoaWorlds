@@ -1348,7 +1348,7 @@ function NodeProps({ path, graph, node, onSelect }: { path: string; graph: MatGr
     const next = setParam(current, node.id, key, v);
     const label = `${def.label.en}: ${def.params.find((p) => p.id === key)?.label.en ?? key}`;
     if (gesture) setGraphLive(path, next, label, `${node.id}:${gesture}`);
-    else setGraph(path, next, label);
+    else { endGraphGesture(); setGraph(path, next, label); }
   };
   return (
     <div className="cw-screens-props" key={node.id} aria-label={t('cm.nodeSettings')}>
@@ -1879,6 +1879,48 @@ export function GraphWorkspace({
   const [dockClosed, setDockClosed] = usePreviewPreference<boolean>('dock-closed', false);
   const [mobilePanel, setMobilePanel] = useState<'graph' | 'materials' | 'properties'>('graph');
   const [mobileView, setMobileView] = useState<'3d' | '2d'>('3d');
+  const [floating, setFloating] = useState<'3d' | '2d' | null>(null);
+  const [floatPosition, setFloatPosition] = useState({ x: 0, y: 0 });
+  const [floatSize, setFloatSize] = usePreviewPreference<number>('float-size', 340);
+  const floatGesture = useRef<{ id: number; x: number; y: number; left: number; top: number; width: number; resize: boolean } | null>(null);
+  const clampFloat = (x: number, y: number, w: number, h: number) => ({
+    x: clampTo(x, 8, Math.max(8, window.innerWidth - w - 8)),
+    y: clampTo(y, 8, Math.max(8, window.innerHeight - h - 8))
+  });
+  const floatPreview = (kind: '3d' | '2d') => {
+    if (!floating) setFloatPosition({ x: Math.max(8, window.innerWidth - floatSize - 24), y: Math.max(8, window.innerHeight - floatSize - 72) });
+    setFloating(kind);
+    setDockClosed(true);
+  };
+  const redock = () => { if (floating) setMobileView(floating); setFloating(null); setDockClosed(false); };
+  const toggleDock = () => { if (floating) redock(); else setDockClosed(!dockClosed); };
+  const beginFloat = (e: React.PointerEvent<HTMLElement>, resize = false) => {
+    if (e.button !== 0 || (!resize && (e.target as HTMLElement).closest('button,input,select'))) return;
+    const b = dockRef.current?.getBoundingClientRect();
+    if (!b) return;
+    e.preventDefault();
+    floatGesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, left: b.left, top: b.top, width: b.width, resize };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const moveFloat = (e: React.PointerEvent<HTMLElement>) => {
+    const d = floatGesture.current, b = dockRef.current?.getBoundingClientRect();
+    if (!d || d.id !== e.pointerId || !b) return;
+    if (d.resize) {
+      const n = clampTo(d.width + e.clientX - d.x, 220, Math.max(220, Math.min(window.innerWidth - d.left - 8, window.innerHeight - d.top - 8)));
+      setFloatSize(n);
+    } else setFloatPosition(clampFloat(d.left + e.clientX - d.x, d.top + e.clientY - d.y, b.width, b.height));
+  };
+  const endFloat = () => { floatGesture.current = null; };
+  useEffect(() => {
+    if (!floating) return;
+    const fit = () => {
+      const b = dockRef.current?.getBoundingClientRect();
+      if (b) setFloatPosition(p => clampFloat(p.x, p.y, b.width, b.height));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [floating, floatSize]);
   const [dockHeight, setDockHeight] = usePreviewPreference<number>('dock-height', 36);
   const [dockSplit, setDockSplit] = usePreviewPreference<number>('dock-split', 50);
   const mainRef = useRef<HTMLDivElement>(null);
@@ -1917,9 +1959,10 @@ export function GraphWorkspace({
   const [viewed, setViewed] = useState<string | null>(null);
   const toggleView = useCallback((id: string) => {
     setViewed((v) => (v === id ? null : id));
-    setDockClosed(false);
+    if (floating) setFloating('2d');
+    else setDockClosed(false);
     setMobileView('2d');
-  }, [setDockClosed]);
+  }, [setDockClosed, floating]);
 
   useEffect(() => void loadGraph(path), [path]);
   useEffect(() => {
@@ -1964,7 +2007,7 @@ export function GraphWorkspace({
   // Picking a Free transform shows its picture flat, where its handles are.
   const pickedType = node?.type;
   useEffect(() => {
-    if (pickedType === 'freeTransform') { setDockClosed(false); setMobileView('2d'); }
+    if (pickedType === 'freeTransform') { if (floating) setFloating('2d'); else setDockClosed(false); setMobileView('2d'); }
   }, [node?.id, pickedType, setDockClosed]);
   const status = baking === 'baking' ? t('cm.baking') : baking === 'waiting' ? t('cm.waiting') : baking === 'failed' ? t('cm.bakeFailed') : t('cm.baked');
 
@@ -1996,48 +2039,62 @@ export function GraphWorkspace({
         ) : (
           <div className="cw-muted cw-screens-empty">{t('cm.loading')}</div>
         )}
-        <div className="cm-dock-heading">
+        <div className="cm-dock-heading" onClick={e => {
+          if (!(e.target as Element).closest('button,input,select,[role="group"]')) toggleDock();
+        }}>
           <button type="button" className="cm-dock-toggle" data-testid="preview-dock-toggle" aria-expanded={!dockClosed}
-            title="Ctrl+Shift+P" onClick={() => setDockClosed(!dockClosed)}>
-            {dockClosed ? '▸' : '▾'} {say({ en: 'Previews', ru: 'Предпросмотр' })}
+            title="Ctrl+Shift+P" onClick={toggleDock}>
+            <span>{dockClosed ? '▸' : '▾'} {say({ en: 'Previews', ru: 'Предпросмотр' })}</span>
+            <span className="cw-muted cm-dock-key">Ctrl+Shift+P</span>
           </button>
-          <span className="cw-muted">Ctrl+Shift+P</span>
           {!dockClosed && <div className="cm-mobile-preview-switch"><Segmented<'3d' | '2d'> label={t('cm.previewKind')} value={mobileView} onChange={setMobileView} options={[{ value: '3d', label: '3D' }, { value: '2d', label: '2D' }]} /></div>}
+          {window.cocoa.platform === 'web' && <div className="cm-float-choices">
+            <Button size="sm" variant={floating === '3d' ? 'primary' : undefined} onClick={() => floating === '3d' ? redock() : floatPreview('3d')} title={say({ en: 'Floating 3D preview', ru: 'Плавающий 3D-просмотр' })}>↗ 3D</Button>
+            <Button size="sm" variant={floating === '2d' ? 'primary' : undefined} onClick={() => floating === '2d' ? redock() : floatPreview('2d')} title={say({ en: 'Floating 2D preview', ru: 'Плавающий 2D-просмотр' })}>↗ 2D</Button>
+          </div>}
         </div>
-        {!dockClosed && <>
-          <div className="cm-dock-grip" role="separator" aria-orientation="horizontal" aria-label={say({ en: 'Resize preview dock', ru: 'Размер панели просмотра' })}
+        {!dockClosed && !floating && <div className="cm-dock-grip" role="separator" aria-orientation="horizontal" aria-label={say({ en: 'Resize preview dock', ru: 'Размер панели просмотра' })}
             tabIndex={0} onPointerDown={(e) => resizeDock(e, false)}
-            onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setDockHeight(clampTo(dockHeight + (e.key === 'ArrowUp' ? 5 : -5), 24, 65)); } }} />
-          <div className="cm-preview-dock" data-testid="preview-dock" data-mobile-view={mobileView} ref={dockRef}
-            style={{ flexBasis: dockHeight + '%', gridTemplateColumns: 'minmax(0, ' + dockSplit + 'fr) 5px minmax(0, ' + (100 - dockSplit) + 'fr)' }}>
-            <section className="cm-dock-pane cm-dock-3d" aria-label={t('cm.on3d')}>
-              <header className="cm-dock-pane-head">
-                <strong>{t('cm.on3d')}</strong>
-                <Segmented<Shape> label={t('mat.shape')} value={shape} onChange={setShape}
-                  options={[
-                    { value: 'sphere', label: t('mat.sphere') },
-                    { value: 'cube', label: t('mat.cube') },
-                    { value: 'wall', label: t('mat.wall') },
-                    { value: 'model', label: t('mat.model') },
-                  ]} />
-              </header>
-              <div className="cm-preview cm-dock-preview"><MaterialPreview id={m.id} shape={shape} /></div>
-            </section>
-            <div className="cm-dock-grip vertical" role="separator" aria-orientation="vertical" aria-label={say({ en: 'Resize preview split', ru: 'Ширина предпросмотра' })}
-              tabIndex={0} onPointerDown={(e) => resizeDock(e, true)}
-              onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setDockSplit(clampTo(dockSplit + (e.key === 'ArrowLeft' ? -5 : 5), 25, 75)); } }} />
-            <section className="cm-dock-pane cm-dock-2d" aria-label={t('cm.flat')}>
-              <header className="cm-dock-pane-head">
-                <strong>{t('cm.flat')}</strong>
-                {viewedNode && viewedDef ? <div className="cm-preview-tools cm-viewing" data-testid="preview-kept">
-                  <span><i className={'cm-dot g-' + viewedDef.group} /> {t('cm.viewing')} <strong>{say(viewedDef.label)}</strong></span>
-                  <Button size="sm" onClick={() => setViewed(null)}>{t('cm.unlockView')}</Button>
-                </div> : <span className="cw-muted">{node ? say(nodeDef(node.type)?.label ?? { en: node.type, ru: node.type }) : t('mat.preview')}</span>}
-              </header>
-              <FlatPreview id={viewedNode?.id ?? node?.id ?? graph?.nodes.find((n) => n.type === 'outColor')?.id ?? null} path={path} graph={graph} />
-            </section>
-          </div>
-        </>}
+            onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setDockHeight(clampTo(dockHeight + (e.key === 'ArrowUp' ? 5 : -5), 24, 65)); } }} />}
+        {(!dockClosed || floating) && <div className={'cm-preview-dock' + (floating ? ' cm-floating-preview' : '')} data-testid="preview-dock" data-mobile-view={mobileView} data-floating={floating ?? undefined}
+          ref={dockRef}
+          style={floating ? { left: floatPosition.x, top: floatPosition.y, width: floatSize, height: floatSize } : { flexBasis: dockHeight + '%', gridTemplateColumns: 'minmax(0, ' + dockSplit + 'fr) 5px minmax(0, ' + (100 - dockSplit) + 'fr)' }}>
+          {floating && <header className="cm-float-title" onPointerDown={e => beginFloat(e)} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={endFloat} onLostPointerCapture={endFloat}>
+            <strong>{say({ en: 'Preview', ru: 'Предпросмотр' })}</strong>
+            <Segmented<'3d' | '2d'> label={t('cm.previewKind')} value={floating} onChange={setFloating} options={[{ value: '3d', label: '3D' }, { value: '2d', label: '2D' }]} />
+            <button type="button" className="cw-iconbtn" aria-label={say({ en: 'Dock preview', ru: 'Вернуть в панель' })} onClick={redock}>↙</button>
+            <button type="button" className="cw-iconbtn" aria-label={say({ en: 'Close floating preview', ru: 'Закрыть просмотр' })} onClick={() => { setFloating(null); setDockClosed(true); }}>✕</button>
+          </header>}
+          {floating !== '2d' && <section className="cm-dock-pane cm-dock-3d" aria-label={t('cm.on3d')}>
+            <header className="cm-dock-pane-head">
+              <strong>{t('cm.on3d')}</strong>
+              <Segmented<Shape> label={t('mat.shape')} value={shape} onChange={setShape}
+                options={[
+                  { value: 'sphere', label: t('mat.sphere') },
+                  { value: 'cube', label: t('mat.cube') },
+                  { value: 'wall', label: t('mat.wall') },
+                  { value: 'model', label: t('mat.model') },
+                ]} />
+            </header>
+            <div className="cm-preview cm-dock-preview"><MaterialPreview id={m.id} shape={shape} /></div>
+          </section>}
+          {!floating && <div className="cm-dock-grip vertical" role="separator" aria-orientation="vertical" aria-label={say({ en: 'Resize preview split', ru: 'Ширина предпросмотра' })}
+            tabIndex={0} onPointerDown={(e) => resizeDock(e, true)}
+            onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setDockSplit(clampTo(dockSplit + (e.key === 'ArrowLeft' ? 5 : -5), 25, 75)); } }} />}
+          {floating !== '3d' && <section className="cm-dock-pane cm-dock-2d" aria-label={t('cm.flat')}>
+            <header className="cm-dock-pane-head">
+              <strong>{t('cm.flat')}</strong>
+              {viewedNode && viewedDef ? <div className="cm-preview-tools cm-viewing" data-testid="preview-kept">
+                <span><i className={'cm-dot g-' + viewedDef.group} /> {t('cm.viewing')} <strong>{say(viewedDef.label)}</strong></span>
+                <Button size="sm" onClick={() => setViewed(null)}>{t('cm.unlockView')}</Button>
+              </div> : <span className="cw-muted">{node ? say(nodeDef(node.type)?.label ?? { en: node.type, ru: node.type }) : t('mat.preview')}</span>}
+            </header>
+            <FlatPreview id={viewedNode?.id ?? node?.id ?? graph?.nodes.find((n) => n.type === 'outColor')?.id ?? null} path={path} graph={graph} />
+          </section>}
+          {floating && <div className="cm-float-resize" role="separator" aria-label={say({ en: 'Resize floating preview', ru: 'Размер окна просмотра' })} tabIndex={0}
+            onPointerDown={e => beginFloat(e, true)} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={endFloat} onLostPointerCapture={endFloat}
+            onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setFloatSize(clampTo(floatSize + (e.key === 'ArrowRight' ? 20 : -20), 220, Math.max(220, Math.min(innerWidth, innerHeight)-32))); } }}>◢</div>}
+        </div>}
       </div>
       <aside className="cw-screens-side right cm-side cm-docked-props" aria-label={t('mat.settings')}>
         <div className="cm-inspector-heading">{say({ en: 'Properties', ru: 'Свойства' })}</div>
