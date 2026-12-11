@@ -909,6 +909,17 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
   // ── Touch: one finger pans; a double tap held and dragged on empty graph draws a box that picks nodes ──
   const coarse = useMemo(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, []);
   const lastTap = useRef<{ x: number; y: number; at: number } | null>(null);
+  const fingers = useRef(new Set<number>());
+  const tapStart = useRef<{ x: number; y: number; at: number; id: number } | null>(null);
+  const boxPointer = useRef<number | null>(null);
+  const pinchActive = useRef(false);
+  const cancelTouchBox = () => {
+    boxRef.current = null;
+    boxPointer.current = null;
+    lastTap.current = null;
+    tapStart.current = null;
+    setBox(null);
+  };
   /** When a box was last finished (the click that follows must not clear what it picked). */
   const justBoxed = useRef(0);
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -921,14 +932,19 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
     const start = (e: TouchEvent) => {
       const t0 = e.touches[0];
       const last = lastTap.current;
-      if (e.touches.length !== 1 || !t0 || !last || !(e.target as HTMLElement).closest('.react-flow__pane')) return;
-      if (performance.now() - last.at < 320 && Math.hypot(t0.clientX - last.x, t0.clientY - last.y) < 30) {
+      if (e.touches.length > 1) {
+        cancelTouchBox();
+        return;
+      }
+      if (!t0 || !(e.target as HTMLElement).closest('.react-flow__pane')) return;
+      if (boxRef.current || (last && performance.now() - last.at < 420 && Math.hypot(t0.clientX - last.x, t0.clientY - last.y) < 38)) {
         e.stopPropagation();
         e.preventDefault();
       }
     };
     // (Nor its moves, while the box is drawn.)
     const move = (e: TouchEvent) => {
+      if (e.touches.length > 1) { cancelTouchBox(); return; }
       if (!boxRef.current) return;
       e.stopPropagation();
       e.preventDefault();
@@ -941,31 +957,57 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
     };
   }, []);
   const touchDown = (e: React.PointerEvent) => {
-    if (e.pointerType !== 'touch' || !(e.target as HTMLElement).closest('.react-flow__pane')) return;
+    if (e.pointerType !== 'touch') return;
+    fingers.current.add(e.pointerId);
+    if (fingers.current.size > 1) {
+      pinchActive.current = true;
+      cancelTouchBox();
+      cancelPress();
+      return;
+    }
+    if (!(e.target as HTMLElement).closest('.react-flow__pane')) { lastTap.current = null; return; }
+    tapStart.current = { x: e.clientX, y: e.clientY, at: performance.now(), id: e.pointerId };
     const last = lastTap.current;
-    if (last && performance.now() - last.at < 320 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30) {
+    if (last && performance.now() - last.at < 420 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 38) {
       lastTap.current = null;
       cancelPress();
       const b = host.current!.getBoundingClientRect();
       const first = { x0: e.clientX - b.left, y0: e.clientY - b.top, x1: e.clientX - b.left, y1: e.clientY - b.top };
       boxRef.current = first;
+      boxPointer.current = e.pointerId;
+      tapStart.current = null;
       setBox(first);
       e.stopPropagation();
       (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     }
   };
   const touchMove = (e: React.PointerEvent) => {
-    if (!boxRef.current) return;
+    const t0 = tapStart.current;
+    if (t0 && Math.hypot(e.clientX - t0.x, e.clientY - t0.y) > 10) tapStart.current = null;
+    if (!boxRef.current || boxPointer.current !== e.pointerId) return;
     e.stopPropagation();
     const b = host.current!.getBoundingClientRect();
-    setBox((x) => (x ? { ...x, x1: e.clientX - b.left, y1: e.clientY - b.top } : x));
+    const next = { ...boxRef.current, x1: e.clientX - b.left, y1: e.clientY - b.top };
+    boxRef.current = next;
+    setBox(next);
   };
   const touchUp = (e: React.PointerEvent) => {
-    const bx = boxRef.current;
-    if (!bx) {
-      if (e.pointerType === 'touch' && (e.target as HTMLElement).closest('.react-flow__pane')) lastTap.current = { x: e.clientX, y: e.clientY, at: performance.now() };
+    if (e.pointerType !== 'touch') return;
+    fingers.current.delete(e.pointerId);
+    if (pinchActive.current) {
+      if (!fingers.current.size) pinchActive.current = false;
+      cancelTouchBox();
       return;
     }
+    const bx = boxPointer.current === e.pointerId ? boxRef.current : null;
+    if (!bx) {
+      const first = tapStart.current;
+      tapStart.current = null;
+      lastTap.current = first && first.id === e.pointerId && performance.now() - first.at < 300 && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 10
+        ? { x: e.clientX, y: e.clientY, at: performance.now() } : null;
+      return;
+    }
+    boxPointer.current = null;
     boxRef.current = null;
     setBox(null);
     e.stopPropagation();
@@ -1015,7 +1057,7 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
 
   const openMenu = (clientX: number, clientY: number) => {
     const box = host.current!.getBoundingClientRect();
-    setMenu({ x: Math.min(clientX - box.left, box.width - 250), y: Math.min(clientY - box.top, box.height - 340), flow: rf.screenToFlowPosition({ x: clientX, y: clientY }) });
+    setMenu({ x: Math.max(4, Math.min(clientX - box.left, box.width - 250)), y: Math.max(4, Math.min(clientY - box.top, box.height - 340)), flow: rf.screenToFlowPosition({ x: clientX, y: clientY }) });
   };
 
   return (
@@ -1037,9 +1079,11 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
       }}
       onPointerMoveCapture={touchMove}
       onPointerUp={cancelPress}
-      onPointerCancel={() => {
+      onPointerCancel={(e) => {
+        fingers.current.delete(e.pointerId);
+        if (!fingers.current.size) pinchActive.current = false;
         cancelPress();
-        setBox(null);
+        cancelTouchBox();
       }}
       // (Keys go to the graph once it has been clicked, even on the empty background.)
       onPointerDown={() => {
@@ -1048,10 +1092,10 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
       onPointerDownCapture={(e) => {
         if (e.button === 2) rightDown.current = { x: e.clientX, y: e.clientY };
         touchDown(e);
-        if (!boxRef.current && e.pointerType === 'touch' && (e.target as HTMLElement).closest('.react-flow__pane')) {
+        if (!boxRef.current && !pinchActive.current && e.pointerType === 'touch' && (e.target as HTMLElement).closest('.react-flow__pane')) {
           cancelPress();
           const x = e.clientX, y = e.clientY;
-          press.current = { x, y, timer: setTimeout(() => ((press.current = null), openMenu(x, y)), 500) };
+          press.current = { x, y, timer: setTimeout(() => { press.current = null; tapStart.current = null; lastTap.current = null; openMenu(x, y); }, 500) };
         }
         if (e.button === 0 && (e.ctrlKey || e.metaKey)) {
           const id = (e.target as HTMLElement).closest<HTMLElement>('.react-flow__handle.source')?.dataset.nodeid;
@@ -1106,7 +1150,10 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
-        connectionRadius={30}
+        connectionRadius={coarse ? 44 : 30}
+        connectOnClick={true}
+        zoomOnPinch={true}
+        nodeDragThreshold={coarse ? 8 : 1}
         onEdgeClick={(e, edge) => {
           const [to, input] = edge.id.split(':') as [string, string];
           // Alt+click unplugs a wire.
@@ -1137,6 +1184,7 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
         // (The menu opens when the right button comes up still: see onPointerUpCapture.)
         onPaneContextMenu={(e) => e.preventDefault()}
         onPaneClick={() => {
+          if (pinchActive.current) return;
           if (performance.now() - justBoxed.current < 400) return;
           setMenu(null);
           onSelect([]);
@@ -1172,6 +1220,13 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
         <Button size="sm" variant={rewiring ? 'primary' : undefined} aria-pressed={!!rewiring} onClick={() => setRewiring((r) => (r ? null : { from: null }))}>
           {rewiring ? (rewiring.from ? t('cm.rewireTo') : t('cm.rewireFrom')) : t('cm.rewire')}
         </Button>
+        {coarse && <Button size="sm" disabled={!sel.length} onClick={() => void rf.fitView({ nodes: sel.map(id => ({ id })), padding: .2, maxZoom: 1.5, duration: 180 })}>{say({ en: 'Fit selection', ru: 'К выделению' })}</Button>}
+        {coarse && edgeSel.size > 0 && <Button size="sm" onClick={() => {
+          let g = graphRef.current;
+          for (const id of edgeSel) { const [to, input] = id.split(':') as [string, string]; g = disconnect(g, to, input); }
+          setGraph(path, g, 'Unplug wires');
+          setEdgeSel(new Set());
+        }}>{say({ en: 'Disconnect', ru: 'Отсоединить' })}</Button>}
         <Button size="sm" disabled={!sel.length} onClick={deletePicked}>
           {t('cm.delete')}
         </Button>
@@ -1776,6 +1831,8 @@ export function GraphWorkspace({
   const [imagesIn, setImagesIn] = useState(0);
   const [sel, setSel] = useState<string[]>([]);
   const [dockClosed, setDockClosed] = usePreviewPreference<boolean>('dock-closed', false);
+  const [mobilePanel, setMobilePanel] = useState<'graph' | 'materials' | 'properties'>('graph');
+  const [mobileView, setMobileView] = useState<'3d' | '2d'>('3d');
   const [dockHeight, setDockHeight] = usePreviewPreference<number>('dock-height', 36);
   const [dockSplit, setDockSplit] = usePreviewPreference<number>('dock-split', 50);
   const mainRef = useRef<HTMLDivElement>(null);
@@ -1815,6 +1872,7 @@ export function GraphWorkspace({
   const toggleView = useCallback((id: string) => {
     setViewed((v) => (v === id ? null : id));
     setDockClosed(false);
+    setMobileView('2d');
   }, [setDockClosed]);
 
   useEffect(() => void loadGraph(path), [path]);
@@ -1850,13 +1908,18 @@ export function GraphWorkspace({
   // Picking a Free transform shows its picture flat, where its handles are.
   const pickedType = node?.type;
   useEffect(() => {
-    if (pickedType === 'freeTransform') setDockClosed(false);
+    if (pickedType === 'freeTransform') { setDockClosed(false); setMobileView('2d'); }
   }, [node?.id, pickedType, setDockClosed]);
   const status = baking === 'baking' ? t('cm.baking') : baking === 'waiting' ? t('cm.waiting') : baking === 'failed' ? t('cm.bakeFailed') : t('cm.baked');
 
   return (
     <GraphCtx.Provider value={{ live, errors, viewed: viewedNode?.id ?? null, toggleView }}>
-      <div className="cw-screens-main cm-main cm-docked-main" ref={mainRef}>
+      <div className="cw-screens-main cm-main cm-docked-main" data-mobile-panel={mobilePanel} ref={mainRef}>
+        <div className="cm-mobile-panels">
+          <Segmented<'graph' | 'materials' | 'properties'> label={say({ en: 'Workspace panels', ru: 'Панели' })} value={mobilePanel} onChange={setMobilePanel} options={[
+            { value: 'materials', label: t('mat.list') }, { value: 'graph', label: say({ en: 'Graph', ru: 'Граф' }) }, { value: 'properties', label: say({ en: 'Properties', ru: 'Свойства' }) }
+          ]} />
+        </div>
         <div className="cw-screens-tools">
           {tools}
           <span className={`cm-bake ${baking ?? 'done'}`} data-testid="bake-status">
@@ -1883,14 +1946,15 @@ export function GraphWorkspace({
             {dockClosed ? '▸' : '▾'} {say({ en: 'Previews', ru: 'Предпросмотр' })}
           </button>
           <span className="cw-muted">Ctrl+Shift+P</span>
+          {!dockClosed && <div className="cm-mobile-preview-switch"><Segmented<'3d' | '2d'> label={t('cm.previewKind')} value={mobileView} onChange={setMobileView} options={[{ value: '3d', label: '3D' }, { value: '2d', label: '2D' }]} /></div>}
         </div>
         {!dockClosed && <>
           <div className="cm-dock-grip" role="separator" aria-orientation="horizontal" aria-label={say({ en: 'Resize preview dock', ru: 'Размер панели просмотра' })}
             tabIndex={0} onPointerDown={(e) => resizeDock(e, false)}
             onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setDockHeight(clampTo(dockHeight + (e.key === 'ArrowUp' ? 5 : -5), 24, 65)); } }} />
-          <div className="cm-preview-dock" data-testid="preview-dock" ref={dockRef}
+          <div className="cm-preview-dock" data-testid="preview-dock" data-mobile-view={mobileView} ref={dockRef}
             style={{ flexBasis: dockHeight + '%', gridTemplateColumns: 'minmax(0, ' + dockSplit + 'fr) 5px minmax(0, ' + (100 - dockSplit) + 'fr)' }}>
-            <section className="cm-dock-pane" aria-label={t('cm.on3d')}>
+            <section className="cm-dock-pane cm-dock-3d" aria-label={t('cm.on3d')}>
               <header className="cm-dock-pane-head">
                 <strong>{t('cm.on3d')}</strong>
                 <Segmented<Shape> label={t('mat.shape')} value={shape} onChange={setShape}
@@ -1906,7 +1970,7 @@ export function GraphWorkspace({
             <div className="cm-dock-grip vertical" role="separator" aria-orientation="vertical" aria-label={say({ en: 'Resize preview split', ru: 'Ширина предпросмотра' })}
               tabIndex={0} onPointerDown={(e) => resizeDock(e, true)}
               onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setDockSplit(clampTo(dockSplit + (e.key === 'ArrowLeft' ? -5 : 5), 25, 75)); } }} />
-            <section className="cm-dock-pane" aria-label={t('cm.flat')}>
+            <section className="cm-dock-pane cm-dock-2d" aria-label={t('cm.flat')}>
               <header className="cm-dock-pane-head">
                 <strong>{t('cm.flat')}</strong>
                 {viewedNode && viewedDef ? <div className="cm-preview-tools cm-viewing" data-testid="preview-kept">
