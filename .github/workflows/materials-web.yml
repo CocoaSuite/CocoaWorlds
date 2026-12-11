@@ -28,6 +28,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:web -w @cocoaworlds/editor
+      - name: Verify website artifact
+        run: |
+          cd apps/editor/dist/materials-web
+          test -s index.html
+          test -s recovery.html
+          ls -lah
+          grep -F 'Cocoa Materials' index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -41,3 +48,17 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify public Pages response
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -eu
+          for file in recovery.html index.html; do
+            echo "Checking ${PAGE_URL}${file}"
+            if ! curl --fail --show-error --silent --location --retry 6 --retry-all-errors --retry-delay 5 --connect-timeout 10 --max-time 25 --dump-header /tmp/pages-headers --output /tmp/pages-body "${PAGE_URL}${file}?verify=${GITHUB_SHA}"; then
+              cat /tmp/pages-headers || true
+              exit 1
+            fi
+            cat /tmp/pages-headers
+            grep -F 'Cocoa Materials' /tmp/pages-body
+          done
