@@ -803,7 +803,7 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
     try { return Math.max(.3, Math.min(2.5, Number(localStorage.getItem('cw-mats-preview-zoom')) || 1)); }
     catch { return 1; }
   });
-  const view = useRef({ zoom: zoomValue, az: -0.6, el: 0.6, dirty: () => {} });
+  const view = useRef({ zoom: zoomValue, az: -0.6, el: 0.6, panX: 0, panY: 0, dirty: () => {} });
   const reportZoom = (n: number) => {
     setZoomValue(n);
     try { localStorage.setItem('cw-mats-preview-zoom', String(n)); } catch { /* storage unavailable */ }
@@ -887,17 +887,43 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
       if (!dirty) return;
       dirty = false;
       const v = view.current;
-      cam.position.set(0, 0, base * v.zoom);
+      cam.position.set(v.panX, v.panY, base * v.zoom);
       key.position.set(Math.sin(v.az) * Math.cos(v.el) * 450, Math.sin(v.el) * 450, Math.cos(v.az) * Math.cos(v.el) * 450);
       mesh.rotation.set(tr.pitch, tr.yaw, 0, 'XYZ');
       r.render(scene, cam);
     };
     loop();
+    const fingers = new Map<number, { x: number; y: number }>();
+    let pinch: { distance: number; x: number; y: number; zoom: number; panX: number; panY: number } | null = null;
+    let tap: { x: number; y: number; at: number } | null = null;
+    let origin: { x: number; y: number; at: number } | null = null;
     const down = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (fingers.size === 2) {
+          const [a,b] = Array.from(fingers.values());
+          if (a && b) pinch = { distance: Math.max(1, Math.hypot(a.x-b.x,a.y-b.y)), x: (a.x+b.x)/2, y: (a.y+b.y)/2, zoom: view.current.zoom, panX: view.current.panX, panY: view.current.panY };
+          origin = null; tap = null; turn.current.drag = null;
+        } else if (fingers.size === 1) origin = { x: e.clientX, y: e.clientY, at: performance.now() };
+        if (pinch) { r.domElement.setPointerCapture(e.pointerId); return; }
+      }
       turn.current.drag = { x: e.clientX, y: e.clientY, light: lightRef.current || e.shiftKey || e.button === 2 };
       r.domElement.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch) {
+        const [a,b] = Array.from(fingers.values());
+        if (!a || !b) return;
+        const v = view.current;
+        v.zoom = Math.max(.3, Math.min(2.5, pinch.zoom * pinch.distance / Math.max(1, Math.hypot(a.x-b.x,a.y-b.y))));
+        const units = 2 * base * v.zoom * Math.tan(Math.PI / 12) / Math.max(1, el.clientHeight);
+        v.panX = pinch.panX - ((a.x+b.x)/2-pinch.x)*units;
+        v.panY = pinch.panY + ((a.y+b.y)/2-pinch.y)*units;
+        reportZoom(v.zoom);
+        dirty = true;
+        return;
+      }
       const tr = turn.current;
       if (!tr.drag) return;
       const dx = e.clientX - tr.drag.x, dy = e.clientY - tr.drag.y;
@@ -912,7 +938,17 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
       tr.drag = { ...tr.drag, x: e.clientX, y: e.clientY };
       dirty = true;
     };
-    const up = () => {
+    const up = (e: PointerEvent) => {
+      const wasPinch = !!pinch;
+      if (e.pointerType === 'touch') {
+        fingers.delete(e.pointerId);
+        if (!fingers.size) pinch = null;
+        if (!wasPinch && e.type === 'pointerup' && origin && performance.now()-origin.at < 300 && Math.hypot(e.clientX-origin.x,e.clientY-origin.y) < 10) {
+          if (tap && performance.now()-tap.at < 400 && Math.hypot(e.clientX-tap.x,e.clientY-tap.y) < 35) { reset(); tap = null; }
+          else tap = { x: e.clientX, y: e.clientY, at: performance.now() };
+        } else tap = null;
+        origin = null;
+      }
       turn.current.drag = null;
       turn.current.idle = performance.now() + 4000;
     };
@@ -925,7 +961,7 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
       dirty = true;
     };
     const reset = () => {
-      Object.assign(view.current, { zoom: 1, az: -0.6, el: 0.6 });
+      Object.assign(view.current, { zoom: 1, az: -0.6, el: 0.6, panX: 0, panY: 0 });
       reportZoom(1);
       Object.assign(turn.current, { yaw: 0.6, pitch: 0.25 });
       dirty = true;
@@ -998,7 +1034,7 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
           −
         </button>
         <span className="cm-preview-zoom-value mono" data-testid="material-preview-zoom">{Math.round(100 / zoomValue)}%</span>
-        <button type="button" className="cw-iconbtn" aria-label={getLang() === 'ru' ? 'Вписать 3D' : 'Fit 3D view'} title="100%" onClick={() => zoomBy(1 / view.current.zoom)}>↺</button>
+        <button type="button" className="cw-iconbtn" aria-label={getLang() === 'ru' ? 'Вписать 3D' : 'Fit 3D view'} title="100%" onClick={() => { view.current.panX = 0; view.current.panY = 0; zoomBy(1 / view.current.zoom); }}>↺</button>
         <button type="button" className={`cw-iconbtn${lightMode ? ' on' : ''}`} aria-pressed={lightMode} aria-label={t('mat.turnLight')} title={t('mat.turnLightHint')} onClick={() => setLightMode((v) => !v)}>
           ☀
         </button>
