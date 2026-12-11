@@ -198,8 +198,10 @@ test('material graph: independent bottom previews, tiling, zoom and collapse', a
     const originalHeight = (await graph.boundingBox()).height;
     const original3dZoom = await dock.getByTestId('material-preview-zoom').textContent();
     // Find the graph regardless of the project's slug normalization.
-    const projectDirs = await fs.readdir(projectsDir);
-    const materialDir = path.join(projectsDir, projectDirs.find(n => n !== '.DS_Store'), 'materials');
+    const projectDirs = await fs.readdir(projectsDir, { withFileTypes: true });
+    const projectDir = projectDirs.find(n => n.isDirectory());
+    assert.ok(projectDir, 'project directory exists');
+    const materialDir = path.join(projectsDir, projectDir.name, 'materials');
     const graphPath = path.join(materialDir, 'graph_material.cwmat');
     const before = await fs.readFile(graphPath, 'utf8');
     await dock.getByLabel('2D tiling', { exact: true }).selectOption('3');
@@ -207,10 +209,10 @@ test('material graph: independent bottom previews, tiling, zoom and collapse', a
     await dock.getByLabel('Tile boundaries').click();
     assert.equal(await dock.getByLabel('Tile boundaries').getAttribute('aria-pressed'), 'true');
     const flatToolbar = dock.locator('.cm-flat-toolbar');
-    await flatToolbar.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await flatToolbar.getByRole('button', { name: 'Closer', exact: true }).click();
     assert.equal(await flat.getAttribute('data-zoom'), '125');
     assert.equal(await dock.getByTestId('material-preview-zoom').textContent(), original3dZoom);
-    await dock.locator('.cw-mats-preview-tools').getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await dock.locator('.cw-mats-preview-tools').getByRole('button', { name: 'Closer', exact: true }).click();
     assert.notEqual(await dock.getByTestId('material-preview-zoom').textContent(), original3dZoom);
     assert.equal(await flat.getAttribute('data-zoom'), '125');
     await toggle.click();
