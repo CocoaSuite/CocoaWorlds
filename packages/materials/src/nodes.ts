@@ -55,6 +55,12 @@ const IN_GREY = (id = 'in', label = l('In', 'Вход'), fallback: [number, numb
 const IN_COLOR = (id = 'in', label = l('In', 'Вход'), fallback: [number, number, number] = [0, 0, 0]): Port => ({ id, label, kind: 'color', fallback });
 const opt = (value: string, en: string, ru: string) => ({ value, label: l(en, ru) });
 
+// Cocoa graph textures contain sRGB colors. These snippets convert only Blender-compatible color nodes.
+const fromSrgb = (name: string, expression: string) => `vec3 ${name}S = clamp(${expression},0.,1.);
+vec3 ${name} = mix(${name}S/12.92, pow((${name}S+.055)/1.055,vec3(2.4)), step(vec3(.04045),${name}S));`;
+const toSrgb = (expression: string) => `vec3 sr = clamp(${expression},0.,1.);
+outColor = vec4(mix(12.92*sr,1.055*pow(sr,vec3(1./2.4))-.055,step(vec3(.0031308),sr)),1.);`;
+
 /** Output nodes: pass their input through (so it can be shown and baked). */
 function output(type: string, role: OutputRole, kind: Kind, en: string, ru: string, hintEn: string, hintRu: string, fallback: [number, number, number]): NodeDef {
   return {
@@ -846,6 +852,58 @@ outColor = vec4(clamp(mix(b, r, inG_mask(uv) * p_opacity * al), 0., 1.), 1.);`,
     output: 'color',
     params: [{ id: 'useB', label: l('Use B', 'Взять Б'), kind: 'bool', default: false }],
     glsl: 'outColor = vec4(p_useB > 0.5 ? inC_b(uv).rgb : inC_a(uv).rgb, 1.);',
+  },
+
+  // Blender's color sockets operate on scene-linear RGB, whereas Cocoa's graph pictures are sRGB.
+  // Keep this separate from Blend so existing Cocoa graphs retain their original behavior.
+  {
+    type: 'blenderMix',
+    group: 'combine',
+    label: l('Color Mix (Blender)', 'Смешивание цвета (Blender)'),
+    hint: l('Mix two sRGB pictures in linear light, like Blender’s Mix Color node.'),
+    inputs: [IN_COLOR('a', l('A')), IN_COLOR('b', l('B'))],
+    output: 'color',
+    params: [
+      { id: 'mode', label: l('Mode'), kind: 'choice', options: [
+        opt('mix', 'Mix', 'Смешать'), opt('multiply', 'Multiply', 'Умножить'), opt('add', 'Add', 'Сложить'),
+        opt('subtract', 'Subtract', 'Вычесть'), opt('screen', 'Screen', 'Экран'), opt('overlay', 'Overlay', 'Перекрытие'),
+        opt('difference', 'Difference', 'Разница'), opt('min', 'Darken', 'Темнее'), opt('max', 'Lighten', 'Светлее'),
+      ], default: 'mix' },
+      { id: 'factor', label: l('Factor', 'Фактор'), kind: 'number', min: 0, max: 1, default: 0.5 },
+    ],
+    glsl: `${fromSrgb('a', 'inC_a(uv).rgb')}
+${fromSrgb('b', 'inC_b(uv).rgb')}
+vec3 r = b;
+int m = int(p_mode + .5);
+if (m == 1) r = a*b; else if (m == 2) r = a+b; else if (m == 3) r = a-b;
+else if (m == 4) r = 1.-(1.-a)*(1.-b);
+else if (m == 5) r = mix(2.*a*b, 1.-2.*(1.-a)*(1.-b), step(.5,a));
+else if (m == 6) r = abs(a-b); else if (m == 7) r = min(a,b); else if (m == 8) r = max(a,b);
+${toSrgb('mix(a,r,p_factor)')}`,
+  },
+  {
+    type: 'blenderHSV', group: 'colour', label: l('HSV (Blender)'), hint: l('Blender’s hue, saturation and value adjustment in linear light.'),
+    inputs: [IN_COLOR()], output: 'color',
+    params: [
+      { id: 'hue', label: l('Hue'), kind: 'number', min: 0, max: 1, default: 0.5 },
+      { id: 'saturation', label: l('Saturation'), kind: 'number', min: 0, max: 2, default: 1 },
+      { id: 'value', label: l('Value'), kind: 'number', min: 0, max: 2, default: 1 },
+      { id: 'factor', label: l('Factor'), kind: 'number', min: 0, max: 1, default: 1 },
+    ],
+    glsl: `${fromSrgb('a', 'inC_in(uv).rgb')}
+vec3 h = rgb2hsv(a);
+h.x = fract(h.x + p_hue - .5); h.y = clamp(h.y*p_saturation,0.,1.); h.z *= p_value;
+${toSrgb('mix(a,hsv2rgb(h),p_factor)')}`,
+  },
+  {
+    type: 'blenderBrightness', group: 'colour', label: l('Brightness / Contrast (Blender)'), hint: l('Blender’s brightness and contrast in linear light.'),
+    inputs: [IN_COLOR()], output: 'color',
+    params: [
+      { id: 'brightness', label: l('Brightness'), kind: 'number', min: -100, max: 100, default: 0 },
+      { id: 'contrast', label: l('Contrast'), kind: 'number', min: -100, max: 100, default: 0 },
+    ],
+    glsl: `${fromSrgb('a', 'inC_in(uv).rgb')}
+${toSrgb('(1.+p_contrast)*a + p_brightness - p_contrast*.5')}`,
   },
 
   // ── Colour ──

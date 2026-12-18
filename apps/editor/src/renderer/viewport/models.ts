@@ -12,6 +12,7 @@ import { assetUrl } from "../assets";
 import {
   loadImage,
   projectMaterial,
+  projectMaterialDef,
   releaseMaterial,
 } from "./project-materials";
 
@@ -390,11 +391,13 @@ export async function modelInstance(data: ModelData): Promise<ModelInstance> {
     const id = slot ? swaps[slot] : undefined;
     if (!slot || !id) return own(mat, slot);
     let pm = given.get(slot);
-    if (!pm)
-      given.set(
-        slot,
-        (pm = projectMaterial(id, () => redraw(), { modelUv: true, tint })),
-      );
+    if (!pm) {
+      const source = projectMaterialDef(id)?.blenderSource;
+      const native = mat as THREE.MeshStandardMaterial;
+      const nativeBase = source?.model === data.model && source.slot === slot && native.isMeshStandardMaterial
+        ? native : undefined;
+      given.set(slot, (pm = projectMaterial(id, () => redraw(), { modelUv: true, tint, nativeBase })));
+    }
     return pm;
   };
   inner.traverse((o) => {

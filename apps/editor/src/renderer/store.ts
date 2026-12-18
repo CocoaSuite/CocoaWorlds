@@ -86,6 +86,7 @@ import {
   type TileSide,
 } from '@cocoaworlds/geometry';
 import { create } from 'zustand';
+import { hasBlenderBridge } from '@cocoaworlds/materials';
 import { modelSlots } from './viewport/models';
 import { CHICKEN_EYES } from './viewport/googly-eyes';
 import { brushBounds, brushComponent, brushOf, isLocked, isShown, movingTree, newBrushEntity, toLocal, toWorld, worldBrushOf, shapeBrushes, shapeName, worldBrushes, type DrawRole, type Outline, type ShapeOptions } from './brush/brushes';
@@ -1443,7 +1444,20 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     if (!doc || !cur) return;
     if (JSON.stringify(cur[key]) === JSON.stringify(value)) return;
     const label = componentDef(name)?.label.en ?? name;
-    get().execute(setComponentCmd(doc, id, name, { ...cur, [key]: value } as never, `Edit ${label}`, mergeKey));
+    let next = { ...cur, [key]: value };
+    if (name === 'model' && key === 'model' && typeof value === 'string') {
+      const list = materialsOf(get().session?.project.settings);
+      const previous = readComponent<ModelData>('model', cur).materials ?? {};
+      const defaults = blenderSlotMaterials(value, list);
+      // Don't carry automatically assigned materials from a different model into this one.
+      const keep = Object.fromEntries(Object.entries(previous).filter(([, mat]) => {
+        const source = list.find(m => m.id === mat)?.blenderSource;
+        return !source || source.model === value;
+      }));
+      if (Object.keys(defaults).length || Object.keys(keep).length !== Object.keys(previous).length)
+        next = { ...next, materials: { ...defaults, ...keep } };
+    }
+    get().execute(setComponentCmd(doc, id, name, next as never, `Edit ${label}`, mergeKey));
   },
 
   play() {
@@ -1687,7 +1701,8 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     if (!session) return [];
     const added: string[] = [];
     for (const f of files) {
-      const r = await window.cocoa.projects.writeAsset(session.dir, kind, f.name, new Uint8Array(await f.arrayBuffer()));
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const r = await window.cocoa.projects.writeAsset(session.dir, kind, f.name, bytes);
       if (!r.ok) {
         get().log('error', 'Assets', r.error);
         get().notify(r.error);
@@ -1695,6 +1710,15 @@ export const useEditor = create<State & Actions>()((set, get) => ({
       }
       added.push(r.value.path);
       get().log('info', 'Assets', `Imported ${f.name} as ${r.value.path}`);
+      if (kind === 'models' && get().session?.dir === session.dir && hasBlenderBridge(bytes)) {
+        try {
+          const { importBlenderMaterials } = await import('./materials/blender-bridge');
+          await importBlenderMaterials(r.value.path, session.dir);
+        } catch (error) {
+          get().log('warn', 'Blender Bridge', String(error));
+          get().notify('Blender Bridge materials could not be imported; the model keeps standard glTF.');
+        }
+      }
     }
     await get().loadAssets();
     return added;
@@ -1776,7 +1800,9 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     if (!doc) return;
     const at = get().placementPoint() ?? [0, 0, 0];
     const base = path.split('/').pop()!.replace(/\.[^.]+$/, '');
-    const e = newEntity(uniqueName(doc, base), { model: { ...defaultComponent('model'), model: path } }, { position: [at[0], at[1], at[2]] });
+    const materials = blenderSlotMaterials(path, materialsOf(get().session?.project.settings));
+    const e = newEntity(uniqueName(doc, base), { model: { ...defaultComponent('model'), model: path,
+      ...(Object.keys(materials).length ? { materials } : {}) } }, { position: [at[0], at[1], at[2]] });
     get().execute(addEntitiesCmd(doc, [e], `Place ${base}`));
     set({ selection: [e.id] });
   },
@@ -1988,6 +2014,14 @@ function sceneForSaving(doc: SceneDoc, prefabs: Map<string, PrefabEntry>): Scene
 /** Why a brush operation skipped an edited mesh (decision G4). */
 function meshMsg(op: 'subtract' | 'hollow' | 'merge' | 'clip' | 'cut'): string {
   return t('mesh.noOp').replace('{op}', t(`mesh.op.${op}` as const));
+}
+
+/** Default smart materials are explicit slot assignments, so 'As in file' remains a real opt-out. */
+function blenderSlotMaterials(path: string, list: readonly MaterialDef[]): Record<string, string> {
+  const slots: Record<string, string> = Object.create(null);
+  for (const m of list) if (m.blenderSource?.model === path && !Object.hasOwn(slots, m.blenderSource.slot))
+    slots[m.blenderSource.slot] = m.id;
+  return slots;
 }
 
 // The 3D view, Play and previews draw project materials from the open project's list.

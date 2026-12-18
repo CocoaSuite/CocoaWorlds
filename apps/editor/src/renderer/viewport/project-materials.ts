@@ -4,6 +4,7 @@
  * view, in Play and in the preview, without rebuilding the level. Scrolling materials move on each frame.
  */
 import { MAP_FIELDS, type MaterialDef } from '@cocoaworlds/core';
+import { BLENDER_BRIDGE_KEY } from '@cocoaworlds/materials';
 import * as THREE from 'three';
 import { withProbes } from './probe-shader';
 import { DEV_TEXTURE_SIZE, devMaterial } from '../brush/materials';
@@ -32,6 +33,8 @@ interface Live {
   modelUv: boolean;
   /** Multiplied into the material's colour (a brush face's or a model's tint). */
   tint: THREE.Color | null;
+  /** Only on the originating Blender model: unedited channels come from its glTF material. */
+  nativeBase?: THREE.MeshStandardMaterial;
 }
 const live = new Map<THREE.Material, Live>();
 const listeners = new Set<() => void>();
@@ -69,11 +72,17 @@ export function materialLabel(id: string, lang: Lang): string {
 }
 
 /** A new Three.js material showing project material `id` (it follows later edits of it). */
-export function projectMaterial(id: string, onUpdate: () => void, opts: { modelUv?: boolean; tint?: string } = {}): THREE.MeshStandardMaterial {
+export function projectMaterial(id: string, onUpdate: () => void, opts: { modelUv?: boolean; tint?: string; nativeBase?: THREE.MeshStandardMaterial } = {}): THREE.MeshStandardMaterial {
   // (Physical: so a material can be glass. Without refraction it draws as a standard one.)
-  const m = new THREE.MeshPhysicalMaterial();
+  const m = opts.nativeBase?.clone() ?? new THREE.MeshPhysicalMaterial();
+  // The model cache owns the original textures. restyle() may dispose only our own copies.
+  if (opts.nativeBase) {
+    for (const k of SLOTS) m[k] = null;
+    // A later GLB export must not re-embed stale source graph metadata on the edited material.
+    delete m.userData[BLENDER_BRIDGE_KEY];
+  }
   m.name = id;
-  const l: Live = { id, m, onUpdate, version: 0, repeat: [1, 1], modelUv: !!opts.modelUv, tint: opts.tint ? new THREE.Color(opts.tint) : null };
+  const l: Live = { id, m, onUpdate, version: 0, repeat: [1, 1], modelUv: !!opts.modelUv, tint: opts.tint ? new THREE.Color(opts.tint) : null, nativeBase: opts.nativeBase };
   live.set(m, l);
   restyle(l);
   return m;
@@ -254,7 +263,10 @@ function restyle(l: Live): void {
   }
   const livePics = liveMaps.get(d.id);
   const has = (role: MapRole) => !!(livePics?.[role] ?? d[MAP_FIELDS[role]]);
+  const native = l.nativeBase;
   m.color.set(d.color);
+  // Until the first graph bake (or if the color output was removed), use the original glTF color.
+  if (native && !has('color')) m.color.multiply(native.color);
   if (l.tint) m.color.multiply(l.tint);
   setShading(m, d.mapping ?? 'face', d.tile ?? 128, d.wear ?? null, d.bevel ?? 0, d.blend ? { distance: d.blend, noise: d.blendNoise ?? 0.5, size: d.blendSize ?? 24 } : null);
   // (Rooms' reflection probes, when scene reflections are on.)
@@ -262,22 +274,23 @@ function restyle(l: Live): void {
   // A map replaces its slider (Three.js multiplies the two).
   m.roughness = has('roughness') ? 1 : d.roughness;
   m.metalness = has('metalness') ? 1 : d.metalness;
-  m.envMap = sceneEnv ?? reflectionMap();
+  m.envMap = native ? native.envMap : sceneEnv ?? reflectionMap();
   // (Worn bare metal needs something to reflect, however matte the paint is.)
-  m.envMapIntensity = Math.max(has('roughness') || has('metalness') ? 0.6 : reflects(d), d.wear ? 0.35 + 0.5 * d.wear.metalness : 0);
+  m.envMapIntensity = native ? native.envMapIntensity : Math.max(has('roughness') || has('metalness') ? 0.6 : reflects(d), d.wear ? 0.35 + 0.5 * d.wear.metalness : 0);
   const glowMap = has('glow');
   m.emissive.set(d.emissive ?? (glowMap ? '#ffffff' : '#000000'));
   m.emissiveIntensity = d.emissive || glowMap ? (d.emissiveStrength ?? 1) : 0;
   // Glass: what's behind shows through, bent by the surface's normals (its normal map too), tinted by its colour.
-  if ((m as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+  if ((m as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial && (!native || d.refraction !== undefined)) {
     const pm = m as THREE.MeshPhysicalMaterial;
     pm.transmission = Math.max(0, Math.min(1, d.refraction ?? 0));
     pm.ior = d.ior ?? 1.5;
     pm.thickness = d.refraction ? (d.thickness ?? 8) : 0;
   }
-  m.aoMapIntensity = 1;
+  m.aoMapIntensity = native && !has('occlusion') ? native.aoMapIntensity : 1;
   const k = d.normalStrength ?? 1;
-  m.normalScale.set(k, k);
+  if (native && !has('normal') && d.normalStrength === undefined) m.normalScale.copy(native.normalScale);
+  else m.normalScale.set(k, k);
   m.bumpScale = k * 2;
   const opacity = d.opacity ?? 1;
   const cut = d.cutout !== false;
@@ -286,6 +299,19 @@ function restyle(l: Live): void {
   m.depthWrite = !m.transparent;
   m.side = d.doubleSided ? THREE.DoubleSide : THREE.FrontSide;
   m.alphaTest = (d.map || has('opacity')) && cut ? 0.5 : 0;
+  if (native) {
+    // PBR maps keep their original channels, UV transforms, sampling and color space.
+    // Graph output maps replace just the authored channels. Copies avoid mutating the GLB cache.
+    for (const role of Object.keys(ROLE_SLOT) as MapRole[]) {
+      const slot = ROLE_SLOT[role].slot;
+      if (!slot || has(role)) continue;
+      const original = native[slot];
+      if (original) {
+        m[slot] = original.clone();
+        m[slot]!.needsUpdate = true;
+      }
+    }
+  }
   m.needsUpdate = true;
   l.onUpdate();
   const scale = d.scale ?? 1;
@@ -314,7 +340,7 @@ function restyle(l: Live): void {
     if (role === 'height' && has('normal')) return void (liveTextures.has(tex) || tex.dispose());
     m[slot] = tex;
     // A glowing colour image glows in its own pattern (lava's bright cracks), tinted by the glow colour.
-    if (role === 'color' && d.emissive && !glowMap) m.emissiveMap = tex;
+    if (role === 'color' && d.emissive && !glowMap && !native) m.emissiveMap = tex;
     if (role === 'color') l.repeat = [tex.repeat.x, tex.repeat.y];
     // Bumps line up with the image when there is one.
     if (role === 'normal' && !d.tile && d.map) tex.repeat.set(l.repeat[0], l.repeat[1]);
