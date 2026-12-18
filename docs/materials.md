@@ -212,3 +212,11 @@ Exported games carry the baked images, not the graphs.
   frosts it. Project materials are physical materials for this (no cost when glass is off). Glass casts no shadow,
   in the editor and in Play: light goes through it (`viewport/glass-shadows.ts` leaves it out of the shadow pass).
 - **Glow image** (under Glows): where it glows, tinted by the glow colour.
+
+## Import editable Blender materials
+
+Use [CocoaWorlds Bridge](../tools/blender/README.md) to export a GLB with supported editable
+Base Color nodes (including Blender Mix Color). The Assets importer reconstructs the graph and
+its source textures in **Materials → Blender Imports**, automatically assigning the graph to its
+model/material slot. Standard GLB import is unchanged. The Bridge documentation explains its
+supported nodes, color-space behavior and fallback limitations.

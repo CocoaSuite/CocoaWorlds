@@ -55,6 +55,9 @@ export interface MaterialDef {
    * into `assets/textures/generated/`, and the map fields above point at them.
    */
   graph?: string;
+  /** The model and material slot a Blender Bridge graph was imported from. On that model, unedited
+   * PBR texture channels keep the original glTF values and the color graph replaces only base color. */
+  blenderSource?: { model: string; slot: string };
   /** How big the baked images are, in pixels (256–2048). */
   bakeSize?: number;
   /** How many units of the world one repeat of the images covers (graph and triplanar materials; 128 when unset). */
@@ -163,6 +166,9 @@ export function validateMaterials(list: unknown): string | null {
     if (m.normalMap !== undefined && !isTexturePath(m.normalMap)) return `${label}: its surface map must be a project texture.`;
     for (const k of ['roughnessMap', 'metalnessMap', 'occlusionMap', 'glowMap', 'heightMap', 'opacityMap', 'wearMap', 'wearRoughnessMap', 'wearMetalnessMap', 'wearNoiseMap'] as const)
       if (m[k] !== undefined && !isTexturePath(m[k])) return `${label}: its ${k.replace('Map', '')} map must be a project texture.`;
+    if (m.blenderSource !== undefined && (!isObj(m.blenderSource) ||
+        typeof m.blenderSource.model !== 'string' || !/^assets\/models\/[\w.-]+\.glb$/i.test(m.blenderSource.model) ||
+        typeof m.blenderSource.slot !== 'string' || !m.blenderSource.slot)) return `${label}: its Blender source is broken.`;
     if (m.graph !== undefined && !(typeof m.graph === 'string' && /^materials\/[\w-]+\.cwmat$/.test(m.graph))) return `${label}: its graph must be a file in the materials folder.`;
     if (m.bakeSize !== undefined && !(BAKE_SIZES as readonly unknown[]).includes(m.bakeSize)) return `${label}: the baked size must be 256, 512, 1024 or 2048.`;
     if (m.tile !== undefined && !(isNum(m.tile) && m.tile > 0)) return `${label}: the size in the world must be above 0.`;
