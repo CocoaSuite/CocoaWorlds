@@ -5,6 +5,7 @@
  */
 import { skyOf, type SkySettings } from '@cocoaworlds/core';
 import * as THREE from 'three';
+import { assetUrl } from '../assets';
 
 /** The clouds' clock (seconds). */
 const SKY_TIME = { value: 0 };
@@ -23,6 +24,10 @@ export function skyMaterial(): THREE.ShaderMaterial {
       sunColour: { value: new THREE.Color(1, 1, 1) },
       sunSize: { value: 5 },
       sunGlow: { value: 0.5 },
+      sunMap: { value: null }, hasSunMap: { value: 0 },
+      moonMap: { value: null }, hasMoonMap: { value: 0 },
+      moonDir: { value: new THREE.Vector3(0, 0.5, 0.866) },
+      moonSize: { value: 0 }, moonColour: { value: new THREE.Color() }, moonGlow: { value: 0 },
       clouds: { value: 0 },
       cloudSoft: { value: 0.5 },
       cloudSize: { value: 1 },
@@ -30,6 +35,12 @@ export function skyMaterial(): THREE.ShaderMaterial {
       cloudColour: { value: new THREE.Color() },
       cloudShade: { value: new THREE.Color() },
       stars: { value: 0 },
+      starMap: { value: null }, hasStarMap: { value: 0 },
+      starColour: { value: new THREE.Color() }, starSize: { value: 1 }, starTwinkle: { value: 0 }, starRotation: { value: 0 },
+      aurora: { value: 0 }, auroraColour: { value: new THREE.Color() }, auroraUpperColour: { value: new THREE.Color() },
+      auroraSpeed: { value: 0 }, auroraHeight: { value: 20 }, auroraWidth: { value: 30 },
+      auroraDirection: { value: 0 }, auroraCoverage: { value: 360 }, auroraNightOnly: { value: 1 },
+      milkyWay: { value: 0 }, milkyWayTilt: { value: 45 },
       mtn: { value: 0 },
       mtnHeight: { value: 8 },
       mtnRugged: { value: 0.6 },
@@ -67,9 +78,18 @@ export function skyMaterial(): THREE.ShaderMaterial {
       uniform vec3 top; uniform vec3 horizon; uniform vec3 ground;
       uniform float haze;
       uniform vec3 sunDir; uniform vec3 sunColour; uniform float sunSize; uniform float sunGlow;
+      uniform sampler2D sunMap; uniform float hasSunMap;
+      uniform sampler2D moonMap; uniform float hasMoonMap;
+      uniform vec3 moonDir; uniform float moonSize; uniform vec3 moonColour; uniform float moonGlow;
       uniform float clouds; uniform float cloudSoft; uniform float cloudSize; uniform float cloudSpeed;
       uniform vec3 cloudColour; uniform vec3 cloudShade;
       uniform float stars; uniform float time;
+      uniform sampler2D starMap; uniform float hasStarMap;
+      uniform vec3 starColour; uniform float starSize; uniform float starTwinkle; uniform float starRotation;
+      uniform float aurora; uniform vec3 auroraColour; uniform vec3 auroraUpperColour;
+      uniform float auroraSpeed; uniform float auroraHeight; uniform float auroraWidth;
+      uniform float auroraDirection; uniform float auroraCoverage; uniform float auroraNightOnly;
+      uniform float milkyWay; uniform float milkyWayTilt;
       uniform float mtn; uniform float mtnHeight; uniform float mtnRugged; uniform float mtnSnow;
       uniform vec3 mtnRock; uniform vec3 mtnSnowCol;
       uniform float mtnSeed; uniform float mtnLayers; uniform float mtnDetail; uniform float mtnSmooth;
@@ -151,30 +171,120 @@ export function skyMaterial(): THREE.ShaderMaterial {
         m = max(m, 1.0 - smoothstep(0.0, 0.2, rel)); // always wooded at the foot
         return m * (1.0 - smoothstep(1.0, 1.6, abs(slope)));
       }
+      // A tangent plane on the celestial sphere. Textures are square with an optional alpha channel.
+      vec2 discUv(vec3 d, vec3 centre, float size) {
+        vec3 axis = abs(centre.y) > 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+        vec3 right = normalize(cross(centre, axis));
+        vec3 up = cross(right, centre);
+        return vec2(dot(d, right), dot(d, up)) / max(2.0 * sin(radians(size * 0.5)), 1e-5) + 0.5;
+      }
+      float nightMask(vec3 c) {
+        return 1.0 - smoothstep(0.05, 0.35, dot(c, vec3(0.299, 0.587, 0.114)));
+      }
+      // Long folded curtains: each arc has an undulating lower edge, bright vertical rays and a soft upper veil.
+      vec3 auroraLight(vec3 d, float dark) {
+        float az = atan(d.x, d.z) - radians(auroraDirection);
+        float el = degrees(asin(clamp(d.y, -1.0, 1.0)));
+        vec2 circ = vec2(cos(az), sin(az));
+        float t = time * auroraSpeed * 0.12;
+        float arc = degrees(acos(clamp(circ.x, -1.0, 1.0)));
+        float arcMask = auroraCoverage >= 359.0 ? 1.0 : 1.0 - smoothstep(auroraCoverage * 0.33, auroraCoverage * 0.5, arc);
+        vec3 light = vec3(0.0);
+        for (int i = 0; i < 3; i++) {
+          float j = float(i);
+          float fold = sin(az * 3.0 + t + j * 1.8) * 4.5 + sin(az * 7.0 - t * 0.6 + j * 3.0) * 2.2;
+          float base = auroraHeight + (j - 1.0) * 8.0 + fold + sin(az * 2.0 + j) * 3.0;
+          float v = (el - base) / max(auroraWidth * (1.0 - j * 0.13), 1.0);
+          float sheet = smoothstep(-0.07, 0.04, v) * (1.0 - smoothstep(0.04, 1.0, v));
+          float edge = exp(-abs(v) * 15.0);
+          float rays = vnoise(vec3(circ * 70.0, t + j * 11.0));
+          float billow = vnoise(vec3(circ * 7.0, t * 0.6 + j * 5.0));
+          float intensity = (sheet * (0.18 + rays * rays * 0.95) + edge * 0.2) * (0.25 + 0.75 * billow);
+          vec3 tint = mix(auroraColour, auroraUpperColour, smoothstep(0.15, 0.85, v));
+          light += tint * intensity * (1.0 - j * 0.2);
+        }
+        float night = dark * (1.0 - smoothstep(0.035, 0.14, dot(top, vec3(0.299, 0.587, 0.114))));
+        return light * aurora * arcMask * mix(1.0, night, auroraNightOnly) * smoothstep(0.0, 0.12, d.y) * (1.0 - smoothstep(0.86, 1.0, d.y));
+      }
       vec3 skyColour(vec3 d) {
         float y = d.y;
         // Gradient: haze lifts the horizon's colour higher up the sky.
         vec3 c = y >= 0.0 ? mix(horizon, top, pow(y, mix(0.9, 0.25, haze))) : mix(horizon, ground, pow(-y, 0.4));
         float s = dot(d, sunDir);
         float above = smoothstep(-0.02, 0.02, y);
+        float dark = nightMask(c);
+        // Deep sky, behind the discs, clouds and mountains.
+        if (y > 0.0) {
+          float fade = smoothstep(0.0, 0.25, y) * dark;
+          if (milkyWay > 0.0) {
+            float tilt = radians(milkyWayTilt);
+            float dist = abs(dot(d, vec3(sin(tilt), cos(tilt), 0.0)));
+            float dust = vnoise(d * 11.0) * 0.65 + vnoise(d * 57.0) * 0.35;
+            float band = exp(-dist * dist * 70.0) * (0.15 + dust * dust);
+            c += vec3(0.25, 0.31, 0.48) * band * milkyWay * fade;
+          }
+          if (stars > 0.0) {
+            if (hasStarMap > 0.5) {
+              float lon = atan(-d.x, -d.z) / 6.2831853 + 0.5 + starRotation / 360.0;
+              float lat = asin(clamp(y, -1.0, 1.0)) / 3.1415927 + 0.5;
+              vec4 map = texture2D(starMap, vec2(fract(lon), lat));
+              c += map.rgb * map.a * starColour * stars * fade;
+            } else {
+              // A stable grid on the six cube faces: size changes a star's radius, not its position or density.
+              vec3 a = abs(d);
+              float face;
+              vec2 q;
+              if (a.x >= a.y && a.x >= a.z) {
+                q = d.zy / a.x;
+                face = d.x > 0.0 ? 0.0 : 1.0;
+              } else if (a.y >= a.z) {
+                q = d.xz / a.y;
+                face = d.y > 0.0 ? 2.0 : 3.0;
+              } else {
+                q = d.xy / a.z;
+                face = d.z > 0.0 ? 4.0 : 5.0;
+              }
+              vec2 p = (q + 1.0) * 82.0;
+              vec3 id = vec3(floor(p), face);
+              float n = hash3(id);
+              vec2 centre = vec2(hash3(id + vec3(12.7, 5.1, 1.0)), hash3(id + vec3(8.1, 28.0, 3.0)));
+              float mag = hash3(id + vec3(2.7, 9.6, 4.0));
+              float radius = min(0.45, starSize * mix(0.085, 0.22, mag));
+              float r = length(fract(p) - mix(vec2(0.42), vec2(0.58), centre));
+              float pixel = clamp(length(fwidth(p)) * 0.5, 0.015, 0.25);
+              float point = 1.0 - smoothstep(max(0.0, radius - pixel), radius + pixel, r);
+              float tw = mix(0.85, 0.7 + 0.3 * sin(time * 2.0 + n * 40.0), starTwinkle);
+              c += starColour * step(1.0 - 0.018 * stars, n) * point * fade * tw * mix(0.4, 1.7, mag * mag);
+            }
+          }
+        }
         // Glow round the sun, wider low down where the light crosses more air.
         c += sunColour * sunGlow * (pow(max(s, 0.0), 6.0) * 0.25 + pow(max(s, 0.0), 48.0) * 0.6) * mix(1.0, 0.6, above * y);
-        // The disc.
         if (sunSize > 0.0) {
-          // Soft-edged: fades from 60% of its radius out to 140%.
           float a = degrees(acos(clamp(s, -1.0, 1.0)));
-          float R = sunSize * 0.5;
-          float disc = (1.0 - smoothstep(R * 0.6, R * 1.4, a)) * above;
-          c = mix(c, sunColour * 1.4 + 0.25, disc);
+          float radius = sunSize * 0.5;
+          if (hasSunMap > 0.5 && a <= radius) {
+            vec4 tex = texture2D(sunMap, discUv(d, sunDir, sunSize));
+            c = mix(c, tex.rgb * sunColour * 1.4, tex.a * above * (1.0 - smoothstep(radius * 0.96, radius, a)));
+          } else if (hasSunMap < 0.5) {
+            float disc = (1.0 - smoothstep(radius * 0.6, radius * 1.4, a)) * above;
+            c = mix(c, sunColour * 1.4 + 0.25, disc);
+          }
         }
-        // Stars where the sky is dark.
-        if (stars > 0.0 && y > 0.0) {
-          vec3 p = d * 260.0;
-          float n = hash3(floor(p));
-          float dark = 1.0 - smoothstep(0.05, 0.35, dot(c, vec3(0.299, 0.587, 0.114)));
-          float tw = 0.7 + 0.3 * sin(time * 2.0 + n * 40.0);
-          c += vec3(smoothstep(1.0 - 0.004 * stars, 1.0, n)) * dark * tw * smoothstep(0.0, 0.25, y) * 1.5;
+        // The moon is decorative; its independent disc never changes the scene's light direction.
+        if (moonSize > 0.0 && moonDir.y > -0.2) {
+          float md = dot(d, moonDir);
+          float radius = moonSize * 0.5;
+          float a = degrees(acos(clamp(md, -1.0, 1.0)));
+          c += moonColour * moonGlow * pow(max(md, 0.0), 70.0) * above;
+          if (a <= radius) {
+            vec2 uv = discUv(d, moonDir, moonSize);
+            float edge = (1.0 - smoothstep(radius * 0.95, radius, a)) * above;
+            vec4 tex = hasMoonMap > 0.5 ? texture2D(moonMap, uv) : vec4(vec3(0.58 + 0.42 * fbm(uv * 9.0)), 1.0);
+            c = mix(c, tex.rgb * moonColour, tex.a * edge);
+          }
         }
+        if (aurora > 0.0 && y > 0.0) c += auroraLight(d, dark);
         // Clouds: on a high, flat layer, drifting, lit on the side towards the sun.
         if (clouds > 0.0 && y > 0.0) {
           vec2 uv = d.xz / (y + 0.12) / (1.6 * cloudSize) + vec2(time * 0.012, time * 0.004) * cloudSpeed;
@@ -345,6 +455,50 @@ export function skyMaterial(): THREE.ShaderMaterial {
   });
 }
 
+type SkyMap = 'sunMap' | 'moonMap' | 'starMap';
+type SkyImage = { path: string; texture?: THREE.Texture; ready: Promise<void> };
+const skyImages = new WeakMap<THREE.ShaderMaterial, Map<SkyMap, SkyImage>>();
+const mapFlag = { sunMap: 'hasSunMap', moonMap: 'hasMoonMap', starMap: 'hasStarMap' } as const;
+
+/** One owned async texture per slot/material. Missing images fall back to procedural skies; a superseded
+ *  load never overwrites the current choice. Update the cubemap signature when an image finishes loading. */
+function setSkyImage(m: THREE.ShaderMaterial, key: SkyMap, path: string): void {
+  let images = skyImages.get(m);
+  if (!images) {
+    images = new Map();
+    skyImages.set(m, images);
+    const owned = images;
+    m.addEventListener('dispose', () => {
+      for (const entry of owned.values()) entry.texture?.dispose();
+      owned.clear();
+      skyImages.delete(m);
+    });
+  }
+  const old = images.get(key);
+  if (old?.path === path || (!old && !path)) return;
+  old?.texture?.dispose();
+  images.delete(key);
+  m.uniforms[key]!.value = null;
+  m.uniforms[mapFlag[key]]!.value = 0;
+  m.userData.skyTextureRevision = (m.userData.skyTextureRevision ?? 0) + 1;
+  if (!path) return;
+  const entry: SkyImage = { path, ready: Promise.resolve() };
+  images.set(key, entry);
+  const owned = images;
+  entry.ready = assetUrl(path).then((url) => new THREE.TextureLoader().loadAsync(url)).then((texture) => {
+    if (owned.get(key) !== entry) { texture.dispose(); return; }
+    texture.colorSpace = THREE.SRGBColorSpace;
+    if (key === 'starMap') texture.wrapS = THREE.RepeatWrapping;
+    entry.texture = texture;
+    m.uniforms[key]!.value = texture;
+    m.uniforms[mapFlag[key]]!.value = 1;
+    m.userData.skyTextureRevision = (m.userData.skyTextureRevision ?? 0) + 1;
+  }).catch(() => { /* The procedural disc or star field remains visible. */ });
+}
+async function waitForSkyImages(m: THREE.ShaderMaterial): Promise<void> {
+  await Promise.all(Array.from(skyImages.get(m)?.values() ?? [], (entry) => entry.ready));
+}
+
 /** Set a sky material from settings and the sun (toward it, world; null: no sun). */
 export function applySky(m: THREE.ShaderMaterial, settings: SkySettings | undefined, sun: { dir: THREE.Vector3; colour: THREE.Color } | null): void {
   const s = skyOf(settings);
@@ -357,6 +511,16 @@ export function applySky(m: THREE.ShaderMaterial, settings: SkySettings | undefi
   u.sunColour!.value.copy(sun?.colour ?? new THREE.Color(0, 0, 0));
   u.sunSize!.value = sun ? s.sunSize : 0;
   u.sunGlow!.value = s.sunGlow;
+  setSkyImage(m, 'sunMap', s.sunTexture);
+  setSkyImage(m, 'moonMap', s.moonTexture);
+  setSkyImage(m, 'starMap', s.starTexture);
+  const elevation = THREE.MathUtils.degToRad(s.moonHeight), az = THREE.MathUtils.degToRad(s.moonDirection);
+  const moonDir = u.moonDir!.value as THREE.Vector3;
+  if (s.moonFollowSun && sun) moonDir.copy(sun.dir).negate();
+  else moonDir.set(Math.sin(az) * Math.cos(elevation), Math.sin(elevation), Math.cos(az) * Math.cos(elevation));
+  u.moonSize!.value = s.moonEnabled ? s.moonSize : 0;
+  u.moonColour!.value.set(s.moonColour);
+  u.moonGlow!.value = s.moonGlow;
   u.clouds!.value = s.clouds;
   u.cloudSoft!.value = s.cloudSoftness;
   u.cloudSize!.value = s.cloudSize;
@@ -364,6 +528,23 @@ export function applySky(m: THREE.ShaderMaterial, settings: SkySettings | undefi
   u.cloudColour!.value.set(s.cloudColour);
   u.cloudShade!.value.set(s.cloudShade);
   u.stars!.value = s.stars;
+  u.starColour!.value.set(s.starColour);
+  u.starSize!.value = s.starSize;
+  // A custom panorama is static; twinkle only applies to procedural stars.
+  u.starTwinkle!.value = s.starTexture ? 0 : s.starTwinkle;
+  u.starRotation!.value = s.starRotation;
+  u.aurora!.value = s.aurora;
+  u.auroraColour!.value.set(s.auroraColour);
+  u.auroraUpperColour!.value.set(s.auroraUpperColour);
+  u.auroraSpeed!.value = s.auroraSpeed;
+  u.auroraHeight!.value = s.auroraHeight;
+  u.auroraWidth!.value = s.auroraWidth;
+  u.auroraDirection!.value = s.auroraDirection;
+  u.auroraCoverage!.value = s.auroraCoverage;
+  u.auroraNightOnly!.value = s.auroraNightOnly ? 1 : 0;
+  u.milkyWay!.value = s.milkyWay;
+  u.milkyWayTilt!.value = s.milkyWayTilt;
+  m.userData.setSkyMotion?.((s.aurora > 0 && s.auroraSpeed > 0) || (s.stars > 0 && s.starTwinkle > 0 && !s.starTexture));
   u.mtn!.value = s.mountains ? 1 : 0;
   u.mtnHeight!.value = s.mtnHeight;
   u.mtnRugged!.value = s.mtnRugged;
@@ -436,6 +617,7 @@ export async function skyEnvPng(settings: SkySettings | undefined, sun: { dir: T
   });
   try {
     applySky(mat, settings, sun);
+    await waitForSkyImages(mat);
     mat.uniforms.time = { value: SKY_TIME.value }; // one moment for every face (clouds drift otherwise)
     const scene = new THREE.Scene();
     scene.add(skyMesh(mat));
@@ -515,6 +697,7 @@ export async function skyBoxPngs(
   }
   try {
     applySky(mat, settings, sun);
+    await waitForSkyImages(mat);
     mat.uniforms.time = { value: SKY_TIME.value }; // one moment for every face (clouds drift otherwise)
     const scene = new THREE.Scene();
     scene.add(skyMesh(mat));
@@ -543,7 +726,7 @@ export async function skyBoxPngs(
 
 /** Read a sky material's settings as numbers (all but the clock), to tell when it needs drawing again. */
 function skySignature(m: THREE.ShaderMaterial): number[] {
-  const out: number[] = [];
+  const out: number[] = [m.userData.skyTextureRevision ?? 0];
   for (const [k, u] of Object.entries(m.uniforms)) {
     if (k === 'time') continue;
     const v = u.value as unknown;
@@ -553,14 +736,15 @@ function skySignature(m: THREE.ShaderMaterial): number[] {
   }
   return out;
 }
-const sigDiffers = (a: number[] | null, b: number[], tol = 0.002) => !a || a.length !== b.length || a.some((v, i) => Math.abs(v - b[i]!) > tol * 0.05 + tol * Math.abs(v));
+const sigDiffers = (a: number[] | null, b: number[], tol = 0.002) => !a || a.length !== b.length || a[0] !== b[0] || a.some((v, i) => Math.abs(v - b[i]!) > tol * 0.05 + tol * Math.abs(v));
 /** A gradual change is redrawn a quarter face a frame (cheaper than drawing the sky directly). */
 const STRIPS = 4;
 
 /**
  * The sky, frozen: drawn once into a cube texture and shown from it (nearly free), drawn again only when its
  * settings or the sun change. Big changes (editing) are drawn at once; gradual ones (a day cycle) a quarter face a
- * frame into a second cube, swapped in when complete, so there's no hitch and no seam. Clouds and waves hold still. Dispose with disposeSky.
+ * frame into a second cube, swapped in when complete, so there's no hitch and no seam. Static clouds and waves hold still.
+ * An explicitly animated aurora or twinkling stars instead use the shared live shader. Dispose with disposeSky.
  */
 export function cachedSkyMesh(m: THREE.ShaderMaterial): THREE.Mesh {
   m.uniforms.time = { value: 0 }; // its own, still clock
@@ -614,10 +798,22 @@ export function cachedSkyMesh(m: THREE.ShaderMaterial): THREE.Mesh {
   mesh.name = 'sky';
   mesh.frustumCulled = false;
   mesh.renderOrder = -100;
+  let live = false;
+  // Animated celestial effects draw the shared shader directly, so the curtains, clouds, water and mountains
+  // remain correctly layered. Ordinary/static skies keep the inexpensive pre-rendered cubemap.
+  m.userData.setSkyMotion = (enabled: boolean) => {
+    if (live === enabled) return;
+    live = enabled;
+    mesh.material = live ? m : show;
+    m.uniforms.time = live ? SKY_TIME : { value: 0 };
+    frontSig = null;
+    building = -1;
+  };
   mesh.onBeforeRender = (r, _s, cam) => {
     cam.getWorldPosition(mesh.position);
     mesh.scale.setScalar(1000);
     mesh.updateMatrixWorld();
+    if (live) { SKY_TIME.value = performance.now() / 1000; return; }
     // Sharp enough for the main view: a face as many pixels across as 90° takes on screen (grown, never shrunk).
     if (r.getRenderTarget() === null && (cam as THREE.PerspectiveCamera).isPerspectiveCamera) {
       const h = r.getDrawingBufferSize(new THREE.Vector2()).y;
@@ -661,6 +857,7 @@ export function cachedSkyMesh(m: THREE.ShaderMaterial): THREE.Mesh {
     show.uniforms.env!.value = front.texture;
   };
   mesh.userData.disposeSky = () => {
+    delete m.userData.setSkyMotion;
     front?.dispose();
     back?.dispose();
     cubeCam.renderTarget.dispose();

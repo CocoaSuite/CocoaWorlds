@@ -46,6 +46,21 @@ test('sky workspace: presets, sun height, clouds, undo', async () => {
     await until(() => page.getByLabel('Sun height').inputValue(), '35', 4000);
     const kept = await page.evaluate(() => window.__cwStore.getState().session.project.settings.skies.map((x) => x.name));
     assert.deepEqual(kept, ['Dusk']);
+
+    await page.getByRole('button', { name: 'Sky preset Polar night' }).click();
+    await until(async () => (await sky()).aurora, 1, 4000);
+    assert.equal(await page.getByRole('switch', { name: 'Show moon' }).isChecked(), true);
+    await page.getByLabel('Aurora speed', { exact: true }).fill('0');
+    await page.getByLabel('Aurora speed', { exact: true }).press('Enter');
+    await until(async () => (await sky()).auroraSpeed, 0, 4000);
+    await page.getByLabel('Twinkle', { exact: true }).fill('0');
+    await page.getByLabel('Twinkle', { exact: true }).press('Enter');
+    await until(async () => (await sky()).starTwinkle, 0, 4000);
+    await page.getByRole('button', { name: 'Sky preset Clear day' }).click();
+    await until(async () => (await sky()).aurora, 0, 4000);
+    assert.equal((await sky()).moonEnabled, false);
+    await page.keyboard.press('Control+z');
+    await until(async () => (await sky()).aurora, 1, 4000);
   } catch (e) {
     await shot(page, 'sky-failure');
     throw e;
