@@ -1,11 +1,12 @@
 /** A small picture of a project material: its colour, its image tinted by the colour, and see-through or glowing looks. */
 import type { MaterialDef } from '@cocoaworlds/core';
-import { useEffect, useState } from 'react';
-import { assetUrl } from '../assets';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { assetUrl, assetVersion, onAssetChanged } from '../assets';
 
 export function MaterialSwatch({ def, className = 'cw-mat-sw' }: { def: MaterialDef | undefined; className?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const map = def?.map;
+  const revision = useSyncExternalStore(onAssetChanged, () => assetVersion(map ?? ''));
   useEffect(() => {
     let live = true;
     setUrl(null);
@@ -17,7 +18,7 @@ export function MaterialSwatch({ def, className = 'cw-mat-sw' }: { def: Material
     return () => {
       live = false;
     };
-  }, [map]);
+  }, [map, revision]);
   if (!def) return <span className={`${className} cw-mat-missing`} />;
   const glow = def.emissive && (def.emissiveStrength ?? 1) > 0 ? `inset 0 0 8px ${def.emissive}` : undefined;
   return (

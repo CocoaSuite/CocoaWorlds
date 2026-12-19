@@ -14,7 +14,7 @@ import { AoRenderer } from '../viewport/ao';
 import { glassCastsNoShadow } from '../viewport/glass-shadows';
 import type { Travel } from '@cocoaworlds/runtime';
 import { SceneLighting } from '../viewport/scene-lighting';
-import { setProjectMaterials, tickMaterials } from '../viewport/project-materials';
+import { releaseMaterial, setProjectMaterials, tickMaterials } from '../viewport/project-materials';
 import { setProjectPlants } from '../viewport/plants';
 import { setProjectEffects } from '../viewport/vfx';
 import { setSurfaceSounds } from '../viewport/surface-sounds';
@@ -111,11 +111,12 @@ export class GameRunner {
 
   private hidden = new THREE.MeshBasicMaterial({ visible: false });
   /** The Three.js material for a face material (shared by every scene of the game). */
-  private materialFor = (name: string): THREE.Material => {
-    let m = this.materials.get(name);
+  private materialFor = (name: string, tint?: string): THREE.Material => {
+    const key = tint ? `${name}\u0000${tint}` : name;
+    let m = this.materials.get(key);
     if (!m) {
-      m = isInvisibleMaterial(name) ? this.hidden : sceneMaterial(name, () => {});
-      this.materials.set(name, m);
+      m = isInvisibleMaterial(name) ? this.hidden : sceneMaterial(name, () => {}, tint);
+      this.materials.set(key, m);
     }
     return m;
   };
@@ -548,6 +549,11 @@ export class GameRunner {
     window.removeEventListener('pagehide', this.pageHide);
     this.resizeObs.disconnect();
     this.play?.dispose();
+    for (const material of new Set(this.materials.values())) {
+      releaseMaterial(material);
+      material.dispose();
+    }
+    this.materials.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

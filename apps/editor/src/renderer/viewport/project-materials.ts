@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { withProbes } from './probe-shader';
 import { DEV_TEXTURE_SIZE, devMaterial } from '../brush/materials';
 import type { Lang } from '../i18n';
-import { assetUrl } from '../assets';
+import { assetCache, assetSourceVersion, assetUrl, onAssetChanged } from '../assets';
 import { setShading, setWearTexture, wearTextures, type WearRole } from './triplanar';
 
 const TEX_SIZE = DEV_TEXTURE_SIZE;
@@ -16,6 +16,7 @@ const TEX_SIZE = DEV_TEXTURE_SIZE;
 const UNITS_PER_TILE = TEX_SIZE * 0.25;
 
 let defs = new Map<string, MaterialDef>();
+let defsSource = assetSourceVersion();
 
 /** The project's materials now. */
 export const projectMaterials = (): Iterable<MaterialDef> => defs.values();
@@ -32,6 +33,8 @@ interface Live {
   modelUv: boolean;
   /** Multiplied into the material's colour (a brush face's or a model's tint). */
   tint: THREE.Color | null;
+  /** Each material owns its own texture transform even when the graph canvas is shared. */
+  previewTextures: Set<THREE.Texture>;
 }
 const live = new Map<THREE.Material, Live>();
 const listeners = new Set<() => void>();
@@ -45,8 +48,10 @@ export function onMaterialsChanged(fn: () => void): () => void {
 /** The project's materials changed: restyle every material in use. */
 export function setProjectMaterials(list: readonly MaterialDef[]): void {
   const next = new Map(list.map((d) => [d.id, d]));
+  const sourceChanged = defsSource !== assetSourceVersion();
+  defsSource = assetSourceVersion();
   const changed = new Set<string>();
-  for (const [id, d] of next) if (defs.get(id) !== d) changed.add(id);
+  for (const [id, d] of next) if (sourceChanged || defs.get(id) !== d) changed.add(id);
   for (const id of defs.keys()) if (!next.has(id)) changed.add(id);
   defs = next;
   if (!changed.size) return;
@@ -73,7 +78,7 @@ export function projectMaterial(id: string, onUpdate: () => void, opts: { modelU
   // (Physical: so a material can be glass. Without refraction it draws as a standard one.)
   const m = new THREE.MeshPhysicalMaterial();
   m.name = id;
-  const l: Live = { id, m, onUpdate, version: 0, repeat: [1, 1], modelUv: !!opts.modelUv, tint: opts.tint ? new THREE.Color(opts.tint) : null };
+  const l: Live = { id, m, onUpdate, version: 0, repeat: [1, 1], modelUv: !!opts.modelUv, tint: opts.tint ? new THREE.Color(opts.tint) : null, previewTextures: new Set() };
   live.set(m, l);
   restyle(l);
   return m;
@@ -88,12 +93,21 @@ export function releaseMaterial(m: THREE.Material): void {
   const l = live.get(m);
   if (!l) return;
   live.delete(m);
-  for (const k of SLOTS) drop(l.m[k]);
-  for (const t of wearTextures(l.m)) drop(t);
+  l.version++;
+  clearMaps(l);
 }
 
 function drop(t: THREE.Texture | null): void {
-  if (t && t !== missing && !liveTextures.has(t)) t.dispose();
+  if (t && t !== missing) t.dispose();
+}
+function clearMaps(l: Live): void {
+  const m = l.m;
+  // Emissive and color may refer to the same texture. Release it exactly once.
+  for (const tex of new Set([...wearTextures(m), ...SLOTS.map((k) => m[k])])) drop(tex);
+  for (const r of ['wearColor', 'wearRoughness', 'wearMetal', 'wearNoise'] as WearRole[]) setWearTexture(m, r, null);
+  for (const k of SLOTS) m[k] = null;
+  l.previewTextures.clear();
+  l.repeat = [1, 1];
 }
 
 // ── Pictures while a graph is being edited ──
@@ -101,13 +115,12 @@ function drop(t: THREE.Texture | null): void {
 // are baked to files.
 type MapRole = keyof typeof MAP_FIELDS;
 const liveMaps = new Map<string, Partial<Record<MapRole, THREE.CanvasTexture>>>();
-const liveTextures = new Set<THREE.Texture>();
+
 
 /** Show these canvases as material `id`'s maps (null: back to its files). */
 export function setLiveMaps(id: string, maps: Partial<Record<MapRole, HTMLCanvasElement>> | null): void {
   const old = liveMaps.get(id);
   for (const t of Object.values(old ?? {})) {
-    liveTextures.delete(t);
     t.dispose();
   }
   liveMaps.delete(id);
@@ -115,7 +128,6 @@ export function setLiveMaps(id: string, maps: Partial<Record<MapRole, HTMLCanvas
     const texs: Partial<Record<MapRole, THREE.CanvasTexture>> = {};
     for (const [role, c] of Object.entries(maps) as [MapRole, HTMLCanvasElement][]) {
       const t = new THREE.CanvasTexture(c);
-      liveTextures.add(t);
       texs[role] = t;
     }
     liveMaps.set(id, texs);
@@ -126,27 +138,34 @@ export function setLiveMaps(id: string, maps: Partial<Record<MapRole, HTMLCanvas
 /** The live canvases were drawn again. */
 export function refreshLiveMaps(id: string): void {
   for (const t of Object.values(liveMaps.get(id) ?? {})) t.needsUpdate = true;
-  for (const l of live.values()) if (l.id === id) l.onUpdate();
+  for (const l of live.values()) if (l.id === id) {
+    for (const t of l.previewTextures) t.needsUpdate = true;
+    l.onUpdate();
+  }
 }
 
 const loader = new THREE.TextureLoader();
-const images = new Map<string, Promise<THREE.Texture>>();
+const images = assetCache<THREE.Texture>();
 
-/** A project image, loaded once; each material gets its own copy (its own repeat and scroll). */
+/** A project image, loaded once per source/version; each material gets its own copy. */
 export function loadImage(path: string): Promise<THREE.Texture> {
-  let p = images.get(path);
-  if (!p) {
-    p = assetUrl(path).then((url) => loader.loadAsync(url));
-    p.catch(() => images.delete(path));
-    images.set(path, p);
-  }
-  return p;
+  return images.get(path, () => assetUrl(path).then((url) => loader.loadAsync(url)));
 }
 
-/** Forget a loaded image (it changed on disk). */
-export function forgetMaterialImage(path: string): void {
-  images.delete(path);
-}
+// Cache invalidation precedes this listener: the next restyle reads fresh bytes, not an old decoded image.
+onAssetChanged((path) => {
+  if (path === undefined) {
+    // Project changes may reuse material ids; do not carry their preview canvases into the new project.
+    for (const maps of liveMaps.values()) for (const t of Object.values(maps)) t.dispose();
+    liveMaps.clear();
+    for (const l of live.values()) l.version++; // drop pending image callbacks from the old project
+    return;
+  }
+  for (const l of live.values()) {
+    const d = defs.get(l.id);
+    if (d && Object.values(MAP_FIELDS).some((field) => d[field] === path)) restyle(l);
+  }
+});
 
 // ── Reflections ──
 // Metal and polished materials reflect a picture of the sky (Three.js turns it into blurred reflections by
@@ -229,12 +248,7 @@ function restyle(l: Live): void {
   const d = defs.get(l.id);
   const m = l.m;
   const version = ++l.version;
-  for (const t of wearTextures(m)) drop(t);
-  for (const r of ['wearColor', 'wearRoughness', 'wearMetal', 'wearNoise'] as WearRole[]) setWearTexture(m, r, null);
-  for (const k of SLOTS) {
-    drop(m[k]);
-    m[k] = null;
-  }
+  clearMaps(l);
   if (!d) {
     // Deleted (or never made): the missing-texture checker, so the faces are easy to find.
     setShading(m, 'face', 128, null);
@@ -245,6 +259,9 @@ function restyle(l: Live): void {
     m.metalness = 0;
     m.emissive.set(0x000000);
     m.transparent = false;
+    m.depthWrite = true;
+    (m as THREE.MeshPhysicalMaterial).transmission = 0;
+    m.emissiveIntensity = 0;
     m.opacity = 1;
     m.alphaTest = 0;
     m.side = THREE.FrontSide;
@@ -307,15 +324,19 @@ function restyle(l: Live): void {
     const { slot } = ROLE_SLOT[role];
     if (!slot) {
       if (d.wear) setWearTexture(m, role as WearRole, tex);
+      else { l.previewTextures.delete(tex); tex.dispose(); }
       l.onUpdate();
       return;
     }
     // (Height only gives bumps when there is no normal map.)
-    if (role === 'height' && has('normal')) return void (liveTextures.has(tex) || tex.dispose());
+    if (role === 'height' && has('normal')) { l.previewTextures.delete(tex); tex.dispose(); return; }
     m[slot] = tex;
     // A glowing colour image glows in its own pattern (lava's bright cracks), tinted by the glow colour.
     if (role === 'color' && d.emissive && !glowMap) m.emissiveMap = tex;
-    if (role === 'color') l.repeat = [tex.repeat.x, tex.repeat.y];
+    if (role === 'color') {
+      l.repeat = [tex.repeat.x, tex.repeat.y];
+      if (!d.tile && m.normalMap) m.normalMap.repeat.copy(tex.repeat);
+    }
     // Bumps line up with the image when there is one.
     if (role === 'normal' && !d.tile && d.map) tex.repeat.set(l.repeat[0], l.repeat[1]);
     m.needsUpdate = true;
@@ -324,7 +345,9 @@ function restyle(l: Live): void {
   for (const role of Object.keys(ROLE_SLOT) as MapRole[]) {
     const pic = livePics?.[role];
     if (pic) {
-      put(role, setup(pic, ROLE_SLOT[role].srgb));
+      const copy = setup(pic.clone(), ROLE_SLOT[role].srgb);
+      l.previewTextures.add(copy);
+      put(role, copy);
       continue;
     }
     const path = d[MAP_FIELDS[role]];
@@ -335,7 +358,7 @@ function restyle(l: Live): void {
         put(role, setup(base.clone(), ROLE_SLOT[role].srgb));
       },
       () => {
-        if (l.version === version && role === 'color') put(role, missingTexture().clone());
+        if (l.version === version && live.has(m) && role === 'color') put(role, missingTexture().clone());
       },
     );
   }

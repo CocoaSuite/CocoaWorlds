@@ -18,7 +18,9 @@ export interface BatchCopy {
 }
 
 /** What makes copies drawable together: the same file, drawn the same way. */
-export const batchKey = (d: ModelData): string => JSON.stringify([d.model, d.units, d.castShadows, d.materials ?? {}]);
+// Include every appearance override, even for copies that ultimately fall below the batching threshold:
+// those are also constructed using the first member's data.
+export const batchKey = (d: ModelData): string => JSON.stringify([d.model, d.units, d.castShadows, d.materials ?? {}, d.tint ?? '#ffffff', d.maps ?? {}, d.animation]);
 
 /** Copies by area, for culling. */
 export function byArea(copies: BatchCopy[]): BatchCopy[][] {

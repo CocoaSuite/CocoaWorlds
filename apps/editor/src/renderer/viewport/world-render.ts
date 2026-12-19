@@ -8,9 +8,9 @@ import WorldWorker from './world-worker?worker&inline';
 import * as THREE from 'three';
 import { DEFAULT_WATER_LOOK, waterMaterialFor, type WaterLook } from './water-look';
 import { DEV_TEXTURE_SIZE, devMaterial, paintDevTexture, paintToolTexture } from '../brush/materials';
-import { assetUrl, isTexture } from '../assets';
+import { assetVersion, isTexture, onAssetChanged } from '../assets';
 import { isMaterialId } from '@cocoaworlds/core';
-import { missingTexture, projectMaterial, releaseMaterial } from './project-materials';
+import { loadImage, missingTexture, projectMaterial, releaseMaterial } from './project-materials';
 
 const TEX_SIZE = DEV_TEXTURE_SIZE;
 
@@ -175,7 +175,7 @@ export class WorldRenderer {
   private onResult(r: WorldResult): void {
     this.inFlight = false;
     // A newer edit arrived meanwhile: build that next and skip this stale result's mesh if a sync build overtook it.
-    if (r.seq === this.seq) this.apply(r);
+    if (r.seq === this.seq && !this.pending) this.apply(r);
     if (this.pending && this.worker) {
       const next = this.pending;
       this.pending = null;
@@ -305,7 +305,7 @@ export class WorldRenderer {
     for (const m of this.materials.values()) {
       releaseMaterial(m);
       const map = (m as THREE.MeshStandardMaterial).map;
-      if (map && map !== missingTexture()) map.dispose();
+      if (map && !isTexture(m.name) && map !== missingTexture()) map.dispose();
       m.dispose();
     }
   }
@@ -348,7 +348,6 @@ function clear(g: THREE.Group): void {
   }
 }
 
-const loader = new THREE.TextureLoader();
 /**
  * A material from a project image. Face coordinates are in texels, so the texture repeats every image width
  * (a 512-pixel image at the usual 0.25 scale covers 128 units). Grey until the image has loaded; pixels with
@@ -358,9 +357,16 @@ function imageMaterial(path: string, loaded: () => void, tint?: string): THREE.M
   const white = new THREE.Color(tint ?? 0xffffff);
   const m = new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 0.9, metalness: 0, alphaTest: 0.5 });
   m.name = path;
-  void assetUrl(path)
-    .then((url) => loader.loadAsync(url))
-    .then((tex) => {
+  let disposed = false;
+  const clear = () => {
+    if (m.map && m.map !== missingTexture()) m.map.dispose();
+    m.map = null;
+  };
+  const reload = () => {
+    const version = assetVersion(path);
+    void loadImage(path).then((base) => {
+      if (disposed || version !== assetVersion(path)) return;
+      const tex = base.clone();
       const img = tex.image as { width: number; height: number };
       tex.flipY = false;
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -368,17 +374,27 @@ function imageMaterial(path: string, loaded: () => void, tint?: string): THREE.M
       tex.anisotropy = 8;
       tex.repeat.set(TEX_SIZE / Math.max(1, img.width), TEX_SIZE / Math.max(1, img.height));
       tex.needsUpdate = true;
+      clear();
       m.map = tex;
       m.color.copy(white);
       m.needsUpdate = true;
       loaded();
-    })
-    .catch(() => {
+    }).catch(() => {
+      if (disposed || version !== assetVersion(path)) return;
+      clear();
       m.map = missingTexture();
       m.color.set(0xffffff);
       m.needsUpdate = true;
       loaded();
     });
+  };
+  const unsubscribe = onAssetChanged((changed) => { if (changed === path) reload(); });
+  m.addEventListener('dispose', () => {
+    disposed = true;
+    unsubscribe();
+    clear();
+  });
+  reload();
   return m;
 }
 

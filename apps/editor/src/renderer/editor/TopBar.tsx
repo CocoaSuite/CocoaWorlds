@@ -5,6 +5,8 @@ import { t } from '../i18n';
 import { ToolBar } from './ToolBar';
 import defaultGameIcon from '../assets/game-icon.png';
 import { flushProjectSave, useEditor } from '../store';
+import { flushGraphs } from '../materials/graphs';
+import { saveTerrains } from '../viewport/terrains';
 
 const mod = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl+';
 
@@ -324,7 +326,10 @@ function BuildDialog({ onClose }: { onClose: () => void }) {
     setDone(null);
     try {
       if (st.dirty && !(await st.save())) throw new Error(t('export.failed'));
+      await flushGraphs();
       await flushProjectSave();
+      const terrainError = await saveTerrains(dir);
+      if (terrainError) throw new Error(terrainError);
       const r = await window.cocoa.game.export(dir, target, trim);
       if (!r.ok) throw new Error(r.error);
       if (r.value) {

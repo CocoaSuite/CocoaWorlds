@@ -73,7 +73,7 @@ describe('exported game data', () => {
     const spawn = newEntity('Player start');
     spawn.components.playerSpawn = {};
     const floor = newEntity('Floor');
-    floor.tags = [lava.id];
+    floor.components.terrain = { file: 'assets/terrain/painted.cwvox', texture1: lava.id };
     scene.entities.push(spawn, floor);
     await fs.mkdir(path.join(dir, path.dirname(scenePath)), { recursive: true });
     await fs.writeFile(path.join(dir, 'project.cwproj'), stringify(project));
@@ -81,7 +81,7 @@ describe('exported game data', () => {
     const { data } = await gameData(dir);
     const json = JSON.stringify(data);
     expect((data as { materials: { name: string }[] }).materials.map((m) => m.name)).toEqual(['Lava']);
-    expect(usedAssets(json)).toEqual(['assets/textures/lava.png']);
+    expect(usedAssets(json)).toEqual(['assets/terrain/painted.cwvox', 'assets/textures/lava.png']);
     // Every scene goes along (for level changes), by name.
     expect(Object.keys((data as { scenes: object }).scenes)).toEqual([scenePath.split('/').pop()!.replace('.cwscene', '')]);
     expect((data as { start: string }).start).toBe(scenePath.split('/').pop()!.replace('.cwscene', ''));

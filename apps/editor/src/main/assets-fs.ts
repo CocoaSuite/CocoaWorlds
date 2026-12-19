@@ -232,7 +232,7 @@ export async function writeGenerated(dir: string, name: unknown, bytes: unknown)
   const rel = `${ASSET_KINDS.textures.dir}/generated/${name}`;
   const full = resolveInside(dir, rel);
   await fs.mkdir(path.dirname(full), { recursive: true });
-  await fs.writeFile(full, bytes);
+  await writeAtomic(full, bytes);
   return rel;
 }
 

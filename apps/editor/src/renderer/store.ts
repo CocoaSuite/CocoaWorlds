@@ -91,11 +91,11 @@ import { CHICKEN_EYES } from './viewport/googly-eyes';
 import { brushBounds, brushComponent, brushOf, isLocked, isShown, movingTree, newBrushEntity, toLocal, toWorld, worldBrushOf, shapeBrushes, shapeName, worldBrushes, type DrawRole, type Outline, type ShapeOptions } from './brush/brushes';
 import { useShallow } from 'zustand/react/shallow';
 import type { AssetEntry, AssetKind, OpenedProject, PrefabEntry } from '../shared/api';
-import { setAssetProject } from './assets';
+import { forgetAsset, setAssetProject } from './assets';
 import { setProjectPlants } from './viewport/plants';
 import { setProjectEffects } from './viewport/vfx';
 import { setSurfaceSounds } from './viewport/surface-sounds';
-import { addTerrainField, forgetTerrains, saveTerrains, terrainField } from './viewport/terrains';
+import { addTerrainField, saveTerrains, terrainField } from './viewport/terrains';
 import { besideTile, newTileBeside } from './viewport/terrain-tiles';
 import { materialSheet, projectMaterialDef, setProjectMaterials } from './viewport/project-materials';
 import { blockId, emptyScript, newEvent, newStatement, num, recipe as findRecipe, type EventBlock, type Script, type Statement } from '@cocoaworlds/scripting';
@@ -329,7 +329,7 @@ interface Actions {
   applyChange(id: string, path: string | null): Promise<void>;
   unlinkCopy(id: string): void;
   // play mode
-  play(): void;
+  play(): Promise<void>;
   stopPlaying(): void;
   /** Switch a built-in game system on or off for the whole project (saved to the project file at once). */
   setGameRule(rule: keyof GameRules, on: boolean): Promise<void>;
@@ -472,6 +472,8 @@ export const useEditor = create<State & Actions>()((set, get) => ({
       if (dirty !== get().dirty) window.cocoa.window.setDirty(dirty);
       set({ dirty });
     });
+    // Set the asset source before material subscriptions start reading the newly opened project.
+    setAssetProject(o.dir);
     set({
       session: { dir: o.dir, project: o.project, scenePath: o.scenePath },
       doc,
@@ -490,8 +492,6 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     if (o.migrated) get().notify(t('toast.migrated'));
     set({ prefabs: new Map() });
     void get().loadPrefabs();
-    setAssetProject(o.dir);
-    forgetTerrains();
     set({ assets: { textures: [], sounds: [], models: [], fonts: [] } });
     void get().loadAssets();
   },
@@ -504,6 +504,7 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     window.cocoa.window.setDirty(false);
     window.cocoa.window.setTitle('CocoaWorlds');
     set({ session: null, doc: null, selection: [], faceSelection: [], playing: null, dirty: false, recovery: null, history: new History() });
+    setAssetProject(null);
   },
 
   log(level, source, text) {
@@ -785,6 +786,7 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     const { session, doc, history } = get();
     if (!session || !doc) return false;
     set({ saving: true });
+    await (await import('./materials/graphs')).flushGraphs();
     await flushProjectSave();
     const r = await window.cocoa.projects.saveScene(session.dir, session.scenePath, sceneForSaving(doc, get().prefabs));
     // Terrains keep their shape in their own files, saved with the scene.
@@ -1446,12 +1448,14 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     get().execute(setComponentCmd(doc, id, name, { ...cur, [key]: value } as never, `Edit ${label}`, mergeKey));
   },
 
-  play() {
+  async play() {
     // The game is seen in the scene's 3D view.
     if (get().workspace !== 'scene') set({ workspace: 'scene' });
     const { doc, playing } = get();
     if (!doc || playing) return;
     get().history.commit();
+    await (await import('./materials/graphs')).flushGraphs();
+    if (get().doc !== doc || get().playing) return;
     set({ playing: { scene: doc.toFile(), startedAt: Date.now(), rules: gameRules(get().session?.project.settings), values: get().session?.project.settings.values ?? [] }, tool: 'select' });
   },
 
@@ -1485,6 +1489,7 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     const session = st.session;
     if (!session || session.scenePath === scenePath || st.playing) return false;
     if (st.dirty && !(await st.save())) return false;
+    await (await import('./materials/graphs')).flushGraphs();
     await flushProjectSave();
     const r = await window.cocoa.projects.open(session.dir, scenePath);
     if (!r.ok) {
@@ -1668,6 +1673,7 @@ export const useEditor = create<State & Actions>()((set, get) => ({
         void window.cocoa.projects.trashAsset(session.dir, path).then((r) => {
           if (!r.ok) return get().notify(r.error);
           trashed = r.value;
+          if (get().session?.dir === session.dir) forgetAsset(path);
           void get().loadAssets();
         }),
       revert: () => {
@@ -1676,6 +1682,7 @@ export const useEditor = create<State & Actions>()((set, get) => ({
         trashed = null;
         void window.cocoa.projects.restoreAsset(session.dir, from, path).then((r) => {
           if (!r.ok) return get().notify(r.error);
+          if (get().session?.dir === session.dir) forgetAsset(path);
           void get().loadAssets();
         });
       },

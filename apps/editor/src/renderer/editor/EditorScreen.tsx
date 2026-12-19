@@ -22,6 +22,7 @@ import { SHORTCUTS, useShortcuts } from './shortcuts';
 const AUTOSAVE_MS = 30_000;
 
 export function EditorScreen() {
+  const projectDir = useEditor((s) => s.session?.dir);
   const showBottom = useEditor((s) => s.showBottom);
   const playing = useEditor((s) => !!s.playing);
   const recovery = useEditor((s) => s.recovery);
@@ -54,7 +55,7 @@ export function EditorScreen() {
             </div>
             <div className="cw-stage">
               <div className="cw-stage-row">
-                <Viewport />
+                <Viewport key={projectDir} />
                 {uvPane && !playing && <UvPane />}
               </div>
             </div>
