@@ -1653,6 +1653,7 @@ export const useEditor = create<State & Actions>()((set, get) => ({
     for (const e of st.doc?.entities ?? []) if (uses(e.components)) out.push(e.name);
     for (const m of st.session?.project.settings.materials ?? []) if (uses(m)) out.push(`${t('assets.material')} ${m.name}`);
     if (uses(st.doc?.settings)) out.push(t('assets.sceneSettings'));
+    for (const sky of st.session?.project.settings.skies ?? []) if (uses(sky.sky)) out.push(`Sky: ${sky.name}`);
     return out;
   },
 

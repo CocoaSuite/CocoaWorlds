@@ -3,7 +3,7 @@
  * sun, clouds and stars, previewed live over a little test ground (a tree, a ball, a box, a person) lit as the game
  * will light it. The sun's height and direction are the scene's Sun light, moved from here.
  */
-import { PLANT_PRESETS, SKY_PRESETS, type SavedSky, readComponent, sceneSettings, skyOf, type PlantDef, type SkySettings } from '@cocoaworlds/core';
+import { DEFAULT_CELESTIAL, PLANT_PRESETS, SKY_PRESETS, type SavedSky, readComponent, sceneSettings, skyOf, type PlantDef, type SkySettings } from '@cocoaworlds/core';
 import { Button, ColorField, NumberField, Switch } from '@cocoaworlds/ui';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -12,7 +12,7 @@ import { getLang } from '../i18n';
 import { useEditor } from '../store';
 import { PLANT_TIME, aimRim, plantGeometry, plantMaterial, setPlantWind } from '../viewport/plants';
 import { applySky, skyAmbient, skyBoxPngs, skyEnvPng, type SkyBoxLayout, type SkyBoxNaming, skyMaterial, cachedSkyMesh, disposeSky, sunSkyColour } from '../viewport/sky';
-import { Row } from './MaterialsPanel';
+import { ImagePick, Row } from './MaterialsPanel';
 
 const L = (en: string, ru: string) => (getLang() === 'ru' ? ru : en);
 const deg = Math.PI / 180;
@@ -35,6 +35,7 @@ export function SkyPanel() {
   useEditor((s) => s.rev);
   const sun = useSun();
   const st = useEditor.getState();
+  const textures = useEditor((s) => s.assets.textures);
   const saved = useEditor((s) => s.session?.project.settings.skies) ?? [];
   const [renaming, setRenaming] = useState<string | null>(null);
   const [faceSize, setFaceSize] = useState(1024);
@@ -43,7 +44,12 @@ export function SkyPanel() {
   if (!doc) return null;
   const settings = sceneSettings(doc.settings);
   const sky = skyOf(settings.sky);
-  const setSky = (patch: Partial<SkySettings>, key?: string) => st.setSceneSettings({ sky: { ...sky, ...patch } }, 'Edit sky', key ? `sky-${key}` : undefined);
+  const setSky = (patch: Partial<SkySettings>, key?: string) => {
+    // An image import can finish after another field was edited. Merge into the current scene, not stale UI values.
+    const current = useEditor.getState();
+    if (current.doc !== doc) return;
+    current.setSceneSettings({ sky: { ...skyOf(current.doc.settings.sky), ...patch } }, 'Edit sky', key ? `sky-${key}` : undefined);
+  };
   // The Sun light, turned to shine from this height and direction (its own turn kept as yaw and pitch).
   const aimSun = (height: number, turn: number, key?: string) => {
     const e = sun && doc.get(sun.id);
@@ -52,7 +58,7 @@ export function SkyPanel() {
   };
   const apply = (p: { name: { en: string }; sky: Omit<SkySettings, 'enabled'>; sun?: { height: number; colour: string; intensity: number } }) => {
     st.begin(`Sky: ${p.name.en}`);
-    st.setSceneSettings({ sky: { ...sky, ...p.sky, enabled: true } }, `Sky: ${p.name.en}`);
+    st.setSceneSettings({ sky: { ...sky, ...DEFAULT_CELESTIAL, ...p.sky, enabled: true } }, `Sky: ${p.name.en}`);
     if (sun && p.sun) {
       aimSun(p.sun.height, sun.turn);
       st.setComponentField(sun.id, 'light', 'color', p.sun.colour);
@@ -90,10 +96,18 @@ export function SkyPanel() {
       </Row>
     );
   };
-  const colour = (k: 'top' | 'horizon' | 'ground' | 'cloudColour' | 'cloudShade' | 'mtnRock' | 'mtnSnowColour' | 'valleyFogColour' | 'seaColour' | 'forestColour', label: string) => (
+  const colour = (k: 'top' | 'horizon' | 'ground' | 'cloudColour' | 'cloudShade' | 'mtnRock' | 'mtnSnowColour' | 'valleyFogColour' | 'seaColour' | 'forestColour' | 'moonColour' | 'starColour' | 'auroraColour' | 'auroraUpperColour', label: string) => (
     <Row label={label}>
       <ColorField label={label} value={sky[k]} onChange={(v) => setSky({ [k]: v }, k)} />
     </Row>
+  );
+  const image = (k: 'sunTexture' | 'moonTexture' | 'starTexture', label: string) => (
+    <Row label={label}>
+      <ImagePick label={label} value={sky[k]} textures={textures} onChange={(v) => setSky({ [k]: v ?? '' }, k)} />
+    </Row>
+  );
+  const toggle = (k: 'moonEnabled' | 'moonFollowSun' | 'auroraNightOnly', label: string) => (
+    <Row label={label}><Switch label={label} checked={sky[k]} onChange={(v) => setSky({ [k]: v })} /></Row>
   );
   return (
     <div className="cw-plants cw-sky">
@@ -211,6 +225,22 @@ export function SkyPanel() {
         )}
         {num('sunSize', L('Disc size', 'Размер диска'), 0, 20, 0.1, '°')}
         {num('sunGlow', L('Glow', 'Сияние'), 0, 2, 0.05)}
+        {image('sunTexture', L('Sun texture', 'Текстура солнца'))}
+        <div className="cw-lib-cats-h">{L('Moon', 'Луна')}</div>
+        {toggle('moonEnabled', L('Show moon', 'Показывать луну'))}
+        {sky.moonEnabled && (
+          <>
+            {image('moonTexture', L('Moon texture', 'Текстура луны'))}
+            {num('moonSize', L('Moon size', 'Размер луны'), 0, 45, 0.1, '°')}
+            {toggle('moonFollowSun', L('Opposite sun', 'Напротив солнца'))}
+            {!sky.moonFollowSun && <>
+              {num('moonHeight', L('Moon altitude', 'Высота луны'), -90, 90, 1, '°')}
+              {num('moonDirection', L('Moon direction', 'Направление луны'), 0, 360, 1, '°')}
+            </>}
+            {colour('moonColour', L('Moon tint', 'Оттенок луны'))}
+            {num('moonGlow', L('Moon glow', 'Сияние луны'), 0, 2, 0.05)}
+          </>
+        )}
         <div className="cw-lib-cats-h">{L('Clouds', 'Облака')}</div>
         {num('clouds', L('Cover', 'Покрытие'), 0, 1, 0.02)}
         {num('cloudSoftness', L('Softness', 'Мягкость'), 0, 1, 0.05)}
@@ -269,6 +299,40 @@ export function SkyPanel() {
         )}
         <div className="cw-lib-cats-h">{L('Night', 'Ночь')}</div>
         {num('stars', L('Stars', 'Звёзды'), 0, 1, 0.05)}
+        {image('starTexture', L('Star map', 'Карта звёзд'))}
+        {sky.stars > 0 && (
+          <>
+            {colour('starColour', L('Star tint', 'Оттенок звёзд'))}
+            {sky.starTexture ? (
+              <>
+                {num('starRotation', L('Star map rotation', 'Поворот карты звёзд'), 0, 360, 1, '°')}
+                <div className="cw-muted cw-hint">{L('Use a 2:1 equirectangular star map on black or transparent background.', 'Используйте панораму звёзд 2:1 на чёрном или прозрачном фоне.')}</div>
+              </>
+            ) : (
+              <>
+                {num('starSize', L('Star size', 'Размер звёзд'), 0.2, 3, 0.1, '×')}
+                {num('starTwinkle', L('Twinkle', 'Мерцание'), 0, 1, 0.05)}
+              </>
+            )}
+          </>
+        )}
+        {num('milkyWay', L('Milky Way', 'Млечный Путь'), 0, 1, 0.05)}
+        {sky.milkyWay > 0 && num('milkyWayTilt', L('Galactic tilt', 'Наклон галактики'), 0, 180, 1, '°')}
+        <div className="cw-lib-cats-h">{L('Aurora borealis', 'Северное сияние')}</div>
+        {num('aurora', L('Aurora intensity', 'Яркость сияния'), 0, 3, 0.05)}
+        {sky.aurora > 0 && (
+          <>
+            {colour('auroraColour', L('Lower color', 'Нижний цвет'))}
+            {colour('auroraUpperColour', L('Upper color', 'Верхний цвет'))}
+            {num('auroraHeight', L('Aurora altitude', 'Высота сияния'), 5, 65, 1, '°')}
+            {num('auroraWidth', L('Curtain height', 'Высота завесы'), 5, 60, 1, '°')}
+            {num('auroraDirection', L('Aurora direction', 'Направление сияния'), 0, 360, 1, '°')}
+            {num('auroraCoverage', L('Arc coverage', 'Ширина дуги'), 15, 360, 5, '°')}
+            {num('auroraSpeed', L('Aurora speed', 'Скорость сияния'), 0, 5, 0.05, '×')}
+            {toggle('auroraNightOnly', L('Night only', 'Только ночью'))}
+            <div className="cw-muted cw-hint">{L('Set speed and star twinkle to 0 for a cached, static sky.', 'Установите скорость и мерцание звёзд на 0, чтобы кэшировать статичное небо.')}</div>
+          </>
+        )}
         <div className="cw-lib-cats-h">{L('Lighting', 'Освещение')}</div>
         <Row label={L('Light from the sky', 'Свет от неба')}>
           <Switch label={L('Light from the sky', 'Свет от неба')} checked={sky.lightFromSky} onChange={(v) => setSky({ lightFromSky: v })} />

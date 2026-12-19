@@ -340,6 +340,17 @@ export interface SkySettings {
   /** The sun's disc, across (degrees; 0: none) and the glow round it (0…1). It sits where the scene's Sun shines from. */
   sunSize?: number;
   sunGlow?: number;
+  /** Optional project image for the sun and an independently positioned, decorative moon. */
+  sunTexture?: string;
+  moonEnabled?: boolean;
+  moonTexture?: string;
+  moonSize?: number;
+  moonHeight?: number;
+  moonDirection?: number;
+  moonColour?: string;
+  moonGlow?: number;
+  /** Keep the moon opposite the sun (including during the day/night cycle). */
+  moonFollowSun?: boolean;
   /** Clouds: how much of the sky they cover (0…1), how soft their edges are (0…1), how big (×) and how fast they drift. */
   clouds?: number;
   cloudSoftness?: number;
@@ -350,6 +361,25 @@ export interface SkySettings {
   cloudShade?: string;
   /** 0…1: stars, showing where the sky is dark. */
   stars?: number;
+  starColour?: string;
+  starSize?: number;
+  starTwinkle?: number;
+  /** An optional equirectangular star map, replacing procedural stars. */
+  starTexture?: string;
+  starRotation?: number;
+  /** Animated, optionally night-only aurora curtains. Angles in degrees. */
+  aurora?: number;
+  auroraColour?: string;
+  auroraUpperColour?: string;
+  auroraSpeed?: number;
+  auroraHeight?: number;
+  auroraWidth?: number;
+  auroraDirection?: number;
+  auroraCoverage?: number;
+  auroraNightOnly?: boolean;
+  /** Procedural galactic band (0…1) and its tilt (degrees). */
+  milkyWay?: number;
+  milkyWayTilt?: number;
   /** The scene's ambient light (and fog) take their colours from the sky. */
   lightFromSky?: boolean;
   /** Distant mountains round the horizon: on, how high (degrees), how rugged (0…1), snow (0…1: none…all), colours,
@@ -387,6 +417,35 @@ export interface SkySettings {
 
 export const defaultSky = (): SkySettings => ({ enabled: true, top: '#4a7fc1', horizon: '#c9dcef', ground: '#3b3a36' });
 
+/** Celestial additions default to off; built-in presets reset them without altering existing landscape controls. */
+export const DEFAULT_CELESTIAL = {
+  sunTexture: '',
+  moonEnabled: false,
+  moonTexture: '',
+  moonSize: 5,
+  moonHeight: 30,
+  moonDirection: 0,
+  moonColour: '#c7d9f4',
+  moonGlow: 0.18,
+  moonFollowSun: false,
+  starColour: '#ffffff',
+  starSize: 1,
+  starTwinkle: 0,
+  starTexture: '',
+  starRotation: 0,
+  aurora: 0,
+  auroraColour: '#38ffc4',
+  auroraUpperColour: '#a17aff',
+  auroraSpeed: 0.5,
+  auroraHeight: 20,
+  auroraWidth: 30,
+  auroraDirection: 0,
+  auroraCoverage: 360,
+  auroraNightOnly: true,
+  milkyWay: 0,
+  milkyWayTilt: 45,
+} as const;
+
 /** A sky with every setting filled in. */
 export function skyOf(s: SkySettings | undefined): Required<SkySettings> {
   return {
@@ -394,6 +453,7 @@ export function skyOf(s: SkySettings | undefined): Required<SkySettings> {
     haze: 0.4,
     sunSize: 5,
     sunGlow: 0.5,
+    ...DEFAULT_CELESTIAL,
     clouds: 0,
     cloudSoftness: 0.5,
     cloudSize: 1,
@@ -446,6 +506,7 @@ export const SKY_PRESETS: { key: string; name: { en: string; ru: string }; sky: 
   { key: 'overcast', name: { en: 'Overcast', ru: 'Пасмурно' }, sky: { top: '#8d99a6', horizon: '#c3cad1', ground: '#4c4f52', haze: 0.9, sunSize: 0, sunGlow: 0.15, clouds: 0.88, cloudSoftness: 0.75, cloudSize: 1.4, cloudSpeed: 0.6, cloudColour: '#d9dde2', cloudShade: '#8a9098', stars: 0, lightFromSky: true }, sun: { height: 50, colour: '#e8eef5', intensity: 0.8 } },
   { key: 'storm', name: { en: 'Stormy', ru: 'Гроза' }, sky: { top: '#3b4450', horizon: '#7d858d', ground: '#2b2d30', haze: 0.7, sunSize: 0, sunGlow: 0.1, clouds: 0.72, cloudSoftness: 0.3, cloudSize: 0.7, cloudSpeed: 2, cloudColour: '#9aa2ab', cloudShade: '#3c434c', stars: 0, lightFromSky: true }, sun: { height: 30, colour: '#c9d2dc', intensity: 0.7 } },
   { key: 'night', name: { en: 'Night', ru: 'Ночь' }, sky: { top: '#050a1a', horizon: '#1b2440', ground: '#0a0b10', haze: 0.5, sunSize: 4, sunGlow: 0.25, clouds: 0.15, cloudSoftness: 0.6, cloudSize: 1, cloudSpeed: 0.3, cloudColour: '#3a4560', cloudShade: '#141a2a', stars: 0.9, lightFromSky: true }, sun: { height: 40, colour: '#9fb3d9', intensity: 0.35 } },
+  { key: 'aurora', name: { en: 'Polar night', ru: 'Полярная ночь' }, sky: { top: '#050c20', horizon: '#142c38', ground: '#080f1b', haze: 0.4, sunSize: 0, sunGlow: 0, clouds: 0.08, cloudShade: '#101927', cloudColour: '#29374b', stars: 0.8, starTwinkle: 0.18, moonEnabled: true, moonHeight: 25, moonSize: 4, aurora: 1.0, auroraSpeed: 0.45, milkyWay: 0.2, lightFromSky: true }, sun: { height: -15, colour: '#93acd2', intensity: 0.12 } },
 ];
 
 /** A scene's settings with everything filled in (older files lack the sky). */

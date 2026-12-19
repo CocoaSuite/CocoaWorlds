@@ -306,6 +306,28 @@ dark. **Light from the sky** takes the ambient light's colours (and the fog's) f
 the Sun's height, colour and brightness in one undo step. The shader is `viewport/sky.ts`, shared by the editor,
 Play, exported games and the workspace's preview.
 
+### Celestial effects
+
+Choose **Polar night** for a ready-made aurora, moon, stars and a faint galactic band, or configure the effects independently.
+
+- **Sun texture / Moon texture:** select an existing project texture or Import image. Use a square image with a
+  centered celestial disk; a transparent PNG or WebP can preserve transparency inside the disk. Moon size,
+  altitude, direction, tint and glow are independent of the Sun light. **Opposite sun** makes the moon follow
+  the opposite direction of the sun (including day/night changes). The decorative moon does not add another light.
+- **Night:** choose procedural stars with adjustable amount, point size, tint and twinkle, or supply a 2:1
+  equirectangular star map (black or transparent background), with rotation and tint. The map replaces
+  procedural stars and does not twinkle. **Milky Way** controls a faint procedural galactic band and its tilt.
+- **Aurora borealis:** set intensity, lower and upper colors, altitude, curtain height, direction, angular
+  coverage, motion speed, and whether the effect fades out as the sky brightens. The aurora is behind the
+  clouds and terrain silhouettes, and is included in the sky's procedural sea reflection.
+- These settings save with the scene and project sky presets, participate in undo/redo, and use project-relative
+  textures that are included in game exports. Environment and skybox PNG exports capture one fixed moment.
+  Missing images fall back to procedural discs/stars.
+
+An animated aurora or twinkling procedural stars use the live sky shader; this can cost more GPU time than the
+cached sky, especially with procedural mountains and sea enabled. Set **Aurora speed** and **Twinkle** to zero
+to keep the cheaper cached static rendering. Celestial visuals do not themselves create scene lighting.
+
 Plants are backlit by the sun: a soft glow looking into it and a thin rim along their silhouette (`plants.ts`).
 
 ## Blend into ground
