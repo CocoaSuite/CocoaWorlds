@@ -9,9 +9,10 @@
 import { MAP_FIELDS, materialsOf, newMaterial, type MaterialDef } from '@cocoaworlds/core';
 import { GraphEvaluator, NODES, OUTPUT_ROLES, withOverrides, newGraph, outputNodes, paramsOf, nodeDef, validateGraph, type MatGraph, type OutputRole } from '@cocoaworlds/materials';
 import { create } from 'zustand';
-import { assetUrl, forgetAsset } from '../assets';
+import { assetCache, assetSourceVersion, assetUrl, forgetAsset, onAssetChanged } from '../assets';
+import { bakedMapName, needsBakedMapRepair } from './baked-maps';
 import { useEditor } from '../store';
-import { forgetMaterialImage, refreshLiveMaps, setLiveMaps } from '../viewport/project-materials';
+import { refreshLiveMaps, setLiveMaps } from '../viewport/project-materials';
 
 interface GraphsState {
   /** Graphs by file path. */
@@ -26,6 +27,7 @@ export const useGraphs = create<GraphsState>(() => ({ graphs: {}, errors: {}, ba
 
 // A different project: forget everything.
 let projectDir: string | null = null;
+let repairJob: Promise<void> = Promise.resolve();
 useEditor.subscribe((s) => {
   const dir = s.session?.dir ?? null;
   if (dir === projectDir) return;
@@ -36,6 +38,44 @@ useEditor.subscribe((s) => {
   for (const t of bakeTimers.values()) clearTimeout(t);
   bakeTimers.clear();
   useGraphs.setState({ graphs: {}, errors: {}, baking: {} });
+  // Existing projects can contain ambiguous legacy output names. Rebuild once on open, preserving old files
+  // (they might also be used as ordinary textures). Each generated map gets its own material-id filename.
+  const source = assetSourceVersion();
+  const repair = [...new Set(materialsOf(s.session?.project.settings).filter(needsBakedMapRepair).map((m) => m.graph!))];
+  repairJob = Promise.all(repair.map(async (path) => {
+    await loadGraph(path);
+    if (assetSourceVersion() === source && useGraphs.getState().graphs[path]) bakeSoon(path, 50);
+  })).then(() => {}).catch((e) => {
+    if (assetSourceVersion() === source) useEditor.getState().log('warn', 'Materials', `Couldn't queue repair: ${String(e)}`);
+  });
+});
+
+// Keep bakes in step with undo/redo and changes made outside the Graph workspace as well.
+useEditor.subscribe((s, prev) => {
+  if (!s.session || s.session.dir !== prev.session?.dir) return;
+  const list = materialsOf(s.session.project.settings), old = materialsOf(prev.session.project.settings);
+  if (list === old) return;
+  const byId = new Map(old.map((m) => [m.id, m]));
+  const changed = new Set<string>();
+  for (const m of list) {
+    if (!m.graph) continue;
+    const before = byId.get(m.id);
+    if (!before || before.graph !== m.graph || before.bakeSize !== m.bakeSize ||
+        JSON.stringify(before.overrides) !== JSON.stringify(m.overrides) ||
+        (needsBakedMapRepair(m) && !needsBakedMapRepair(before))) changed.add(m.graph);
+  }
+  const source = assetSourceVersion();
+  for (const path of changed) {
+    if (useGraphs.getState().graphs[path]) bakeSoon(path);
+    else {
+      const pending = loadGraph(path).then(() => {
+        if (assetSourceVersion() === source && useGraphs.getState().graphs[path]) bakeSoon(path);
+      });
+      repairJob = Promise.all([repairJob, pending]).then(() => {}).catch((e) => {
+        if (assetSourceVersion() === source) useEditor.getState().log('warn', 'Materials', String(e));
+      });
+    }
+  }
 });
 
 /** Read a graph file (once). */
@@ -44,8 +84,9 @@ export async function loadGraph(path: string): Promise<void> {
   if (st.graphs[path] || st.errors[path]) return;
   const dir = useEditor.getState().session?.dir;
   if (!dir) return;
+  const source = assetSourceVersion();
   const r = await window.cocoa.projects.readGraph(dir, path);
-  if (useEditor.getState().session?.dir !== dir) return;
+  if (useEditor.getState().session?.dir !== dir || assetSourceVersion() !== source) return;
   // An edit or another load may have populated this graph while the disk read was pending.
   if (useGraphs.getState().graphs[path] || useGraphs.getState().errors[path]) return;
   const problem = r.ok ? validateGraph(r.value) : r.error;
@@ -119,6 +160,7 @@ async function saveNow(path: string): Promise<void> {
 
 /** Write graphs still waiting (before closing or exporting). */
 export async function flushGraphs(): Promise<void> {
+  await repairJob;
   const paths = [...saveTimers.keys()];
   for (const p of paths) clearTimeout(saveTimers.get(p));
   await Promise.all([...paths.map(saveNow), ...saveWrites.values()]);
@@ -171,18 +213,12 @@ export function context(): WebGL2RenderingContext {
   return gl;
 }
 
-const bitmaps = new Map<string, Promise<ImageBitmap>>();
+const bitmaps = assetCache<ImageBitmap>();
 export function loadBitmap(path: string): Promise<ImageBitmap> {
-  let p = bitmaps.get(path);
-  if (!p) {
-    p = assetUrl(path)
-      .then((u) => fetch(u))
-      .then((r) => r.blob())
-      .then((b) => createImageBitmap(b));
-    p.catch(() => bitmaps.delete(path));
-    bitmaps.set(path, p);
-  }
-  return p;
+  return bitmaps.get(path, () => assetUrl(path)
+    .then((u) => fetch(u))
+    .then((r) => r.blob())
+    .then((b) => createImageBitmap(b)));
 }
 
 function imagesOf(g: MatGraph): string[] {
@@ -203,6 +239,9 @@ export class LiveGraph {
   private thumbs = new Map<string, Set<HTMLCanvasElement>>();
   private maps = new Map<OutputRole, HTMLCanvasElement>();
   private graph: MatGraph | null = null;
+  private outputIds = new Map<OutputRole, string>();
+  private readonly source = assetSourceVersion();
+  private readonly unsubscribe: () => void;
   private size = 512;
   private listeners = new Set<() => void>();
 
@@ -210,18 +249,28 @@ export class LiveGraph {
     readonly materialId: string,
     private onImage: () => void,
   ) {
-    this.ev = new GraphEvaluator(context(), { loadImage: loadBitmap, onImage: () => this.onImage() });
+    this.ev = new GraphEvaluator(context(), { loadImage: loadBitmap, onImage: () => {
+      if (assetSourceVersion() === this.source) this.onImage();
+    } });
+    this.unsubscribe = onAssetChanged((path) => {
+      if (path && this.graph && assetSourceVersion() === this.source && imagesOf(this.graph).includes(path)) {
+        this.ev.forgetImage(path);
+        this.onImage();
+      }
+    });
   }
 
   /** Draw what changed, then copy it into the thumbnails and maps. */
   run(g: MatGraph, size: number): void {
+    if (assetSourceVersion() !== this.source) return;
     this.graph = g;
     this.size = size;
     const drawn = this.ev.evaluate(g, size);
     for (const id of drawn) this.copyThumbs(id);
     const outs = outputNodes(g);
     const roles = new Set(outs.keys());
-    let changedSet = roles.size !== this.maps.size || [...roles].some((r) => !this.maps.has(r));
+    let changedSet = roles.size !== this.maps.size || [...outs].some(([r, n]) => !this.maps.has(r) || this.outputIds.get(r) !== n.id);
+    this.outputIds = new Map([...outs].map(([r, n]) => [r, n.id]));
     if (changedSet) {
       this.maps.clear();
       for (const r of roles) {
@@ -281,7 +330,8 @@ export class LiveGraph {
   }
 
   dispose(): void {
-    setLiveMaps(this.materialId, null);
+    this.unsubscribe();
+    if (assetSourceVersion() === this.source) setLiveMaps(this.materialId, null);
     this.ev.dispose();
     this.thumbs.clear();
     this.listeners.clear();
@@ -315,7 +365,8 @@ export function bakeNow(path: string): Promise<void> {
 }
 
 function bakeGraph(path: string): Promise<void> {
-  const run = bakeChain.then(() => bakeOnce(path));
+  const source = assetSourceVersion();
+  const run = bakeChain.then(() => bakeOnce(path, source));
   bakeChain = run.catch(() => {});
   return run;
 }
@@ -329,7 +380,8 @@ async function pngBytes(px: Uint8Array, size: number): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-async function bakeOnce(path: string): Promise<void> {
+async function bakeOnce(path: string, source: number): Promise<void> {
+  if (assetSourceVersion() !== source) return;
   const st = useEditor.getState();
   const dir = st.session?.dir;
   const g = useGraphs.getState().graphs[path];
@@ -343,13 +395,14 @@ async function bakeOnce(path: string): Promise<void> {
   useGraphs.setState((s) => ({ baking: { ...s.baking, [path]: 'baking' } }));
   const stem = path.slice('materials/'.length, -'.cwmat'.length);
   try {
-    await Promise.all(imagesOf(g).map((p) => loadBitmap(p).catch(() => null)));
-    // Each material bakes with its own values for the exposed settings (a graph's only material keeps the
-    // graph's name for its maps; variants add a piece of their id).
+    // Every material, including the only user of a graph, gets a unique and stable filename.
     for (const m of users) {
+      if (assetSourceVersion() !== source) return;
       const size = m.bakeSize ?? 512;
       const gm = withOverrides(g, m.overrides);
-      const name = users.length === 1 ? stem : `${stem}_${m.id.slice(4, 10)}`;
+      // Image-valued overrides may point at files not used by the base graph. Wait for their decoded pixels too.
+      await Promise.all(imagesOf(gm).map((p) => loadBitmap(p).catch(() => null)));
+      if (assetSourceVersion() !== source) return;
       const ev = new GraphEvaluator(context(), { loadImage: loadBitmap });
       const patch: Partial<MaterialDef> = {};
       // (Freed even when writing a map fails part way.)
@@ -357,6 +410,7 @@ async function bakeOnce(path: string): Promise<void> {
         ev.evaluate(gm, size);
         // (Images arrive a moment after they are asked for.)
         await new Promise((r) => setTimeout(r, 0));
+        if (assetSourceVersion() !== source) return;
         ev.evaluate(gm, size);
         const outs = outputNodes(gm);
         for (const role of OUTPUT_ROLES) {
@@ -368,20 +422,24 @@ async function bakeOnce(path: string): Promise<void> {
           }
           const px = ev.read(n.id);
           if (!px) continue;
-          const r = await window.cocoa.projects.writeGenerated(dir, `${name}_${role}.png`, await pngBytes(px, size));
+          const bytes = await pngBytes(px, size);
+          if (assetSourceVersion() !== source) return;
+          const r = await window.cocoa.projects.writeGenerated(dir, bakedMapName(m.id, role), bytes);
           if (!r.ok) throw new Error(r.error);
+          if (assetSourceVersion() !== source) return;
           forgetAsset(r.value);
-          forgetMaterialImage(r.value);
           (patch as Record<string, unknown>)[field] = r.value;
         }
       } finally {
         ev.dispose();
       }
-      if (useEditor.getState().session?.dir !== dir) return;
-      useEditor.getState().patchMaterialQuietly(m.id, patch);
+      if (assetSourceVersion() !== source || useEditor.getState().session?.dir !== dir) return;
+      const current = materialsOf(useEditor.getState().session?.project.settings).find((x) => x.id === m.id);
+      if (current?.graph === path) useEditor.getState().patchMaterialQuietly(m.id, patch);
     }
     useGraphs.setState((s) => ({ baking: { ...s.baking, [path]: bakeTimers.has(path) ? 'waiting' : 'done' } }));
   } catch (e) {
+    if (assetSourceVersion() !== source) return;
     useGraphs.setState((s) => ({ baking: { ...s.baking, [path]: 'failed' } }));
     useEditor.getState().log('error', 'Materials', `Baking ${stem} failed: ${(e as Error).message}`);
   }

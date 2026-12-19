@@ -198,6 +198,16 @@ export class GraphEvaluator {
     this.images.clear();
   }
 
+  /** A project image was rewritten: forget just that image and invalidate the affected graph on evaluation. */
+  forgetImage(path: string): void {
+    const image = this.images.get(path);
+    if (!image) return;
+    if (image.tex) this.gl.deleteTexture(image.tex);
+    this.images.delete(path);
+    // An image can finish loading before another evaluate; force its dependent nodes to redraw regardless.
+    this.prints.clear();
+  }
+
   private blit(tex: WebGLTexture, flip: boolean): void {
     const gl = this.gl;
     const p = program(gl, '#display', () => DISPLAY_SHADER);
@@ -248,6 +258,7 @@ export class GraphEvaluator {
         this.opts.onImage?.();
       },
       () => {
+        if (this.images.get(path) !== rec) return;
         rec.state = 'failed';
         this.opts.onImage?.();
       },

@@ -8,7 +8,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { computeMikkTSpaceTangents } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as MikkTSpace from "three/examples/jsm/libs/mikktspace.module.js";
-import { assetUrl } from "../assets";
+import { assetCache, assetUrl } from "../assets";
 import {
   loadImage,
   projectMaterial,
@@ -130,7 +130,7 @@ export function setCollisionsVisible(v: boolean): void {
   wireMaterial.visible = v;
 }
 
-const cache = new Map<string, Promise<LoadedModel>>();
+const cache = assetCache<LoadedModel>();
 const loader = new GLTFLoader();
 
 /**
@@ -177,45 +177,39 @@ async function addTangents(scene: THREE.Object3D): Promise<void> {
 
 /** Load a model file (cached). */
 export function loadModel(path: string): Promise<LoadedModel> {
-  let p = cache.get(path);
-  if (!p) {
-    p = (async () => {
-      const url = await assetUrl(path);
-      const bytes = await (await fetch(url)).arrayBuffer();
-      const gltf = await loader.parseAsync(bytes, "");
-      await addTangents(gltf.scene);
-      // Models step back a hair in depth: where one touches a level face flush (a pillar under a beam), the level
-      // face is drawn instead of the two flickering. (Blender exports two-sided, so a cap seen from below fights too.)
-      gltf.scene.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        for (const m of Array.isArray(mesh.material)
-          ? mesh.material
-          : [mesh.material]) {
-          m.polygonOffset = true;
-          m.polygonOffsetFactor = 1;
-          m.polygonOffsetUnits = 1;
-          // A see-through picture (holes in a pole, leaves): cut out, not blended, so it sorts and shadows right.
-          const s = m as THREE.MeshStandardMaterial;
-          if (s.map && m.transparent && m.opacity >= 1) {
-            m.transparent = false;
-            m.depthWrite = true;
-            m.alphaTest = 0.5;
-            m.alphaToCoverage = true;
-            m.needsUpdate = true;
-          }
+  return cache.get(path, async () => {
+    const url = await assetUrl(path);
+    const bytes = await (await fetch(url)).arrayBuffer();
+    const gltf = await loader.parseAsync(bytes, "");
+    await addTangents(gltf.scene);
+    // Models step back a hair in depth: where one touches a level face flush (a pillar under a beam), the level
+    // face is drawn instead of the two flickering. (Blender exports two-sided, so a cap seen from below fights too.)
+    gltf.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const m of Array.isArray(mesh.material)
+        ? mesh.material
+        : [mesh.material]) {
+        m.polygonOffset = true;
+        m.polygonOffsetFactor = 1;
+        m.polygonOffsetUnits = 1;
+        // A see-through picture (holes in a pole, leaves): cut out, not blended, so it sorts and shadows right.
+        const s = m as THREE.MeshStandardMaterial;
+        if (s.map && m.transparent && m.opacity >= 1) {
+          m.transparent = false;
+          m.depthWrite = true;
+          m.alphaTest = 0.5;
+          m.alphaToCoverage = true;
+          m.needsUpdate = true;
         }
-      });
-      return {
-        scene: gltf.scene,
-        animations: gltf.animations,
-        collision: splitCollision(gltf.scene, gltf.animations),
-      };
-    })();
-    p.catch(() => cache.delete(path));
-    cache.set(path, p);
-  }
-  return p;
+      }
+    });
+    return {
+      scene: gltf.scene,
+      animations: gltf.animations,
+      collision: splitCollision(gltf.scene, gltf.animations),
+    };
+  });
 }
 
 /**

@@ -6,15 +6,17 @@
 import { readComponent, type SceneDoc, type TerrainData } from '@cocoaworlds/core';
 import { VOXEL_CHUNK, VoxelField, type V3, type VoxelMesh } from '@cocoaworlds/geometry';
 import * as THREE from 'three';
-import { assetUrl } from '../assets';
+import { assetSourceVersion, assetUrl, forgetAsset, onAssetChanged } from '../assets';
 import { isShown } from '../brush/brushes';
 import { sceneMaterial } from './world-render';
+import { releaseMaterial } from './project-materials';
 import { forgetTerrainTiles, linkTerrainTiles } from './terrain-tiles';
 
 // ── The grids ──
 
 const fields = new Map<string, VoxelField>();
 const loading = new Map<string, Promise<VoxelField | null>>();
+let epoch = 0;
 /** Terrains changed since they were last saved (by file). */
 export const unsavedTerrains = new Set<string>();
 const listeners = new Set<(file: string, chunks: V3[] | null) => void>();
@@ -30,11 +32,16 @@ export function loadTerrain(file: string): Promise<VoxelField | null> {
   if (have) return Promise.resolve(have);
   let p = loading.get(file);
   if (!p) {
+    const started = epoch;
     p = (async () => {
       try {
         const res = await fetch(await assetUrl(file));
         const raw = new Uint8Array(await new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
         const f = VoxelField.fromBytes(raw);
+        if (started !== epoch) return null;
+        // A locally edited/new field always wins over a delayed disk load.
+        const current = fields.get(file);
+        if (current) return current;
         fields.set(file, f);
         // (Loaded: whatever is built on it, such as its grass, can be now.)
         for (const fn of listeners) fn(file, null);
@@ -42,7 +49,7 @@ export function loadTerrain(file: string): Promise<VoxelField | null> {
       } catch {
         return null;
       } finally {
-        loading.delete(file);
+        if (started === epoch && loading.get(file) === p) loading.delete(file);
       }
     })();
     loading.set(file, p);
@@ -113,11 +120,17 @@ export function onTerrainChange(fn: (file: string, chunks: V3[] | null) => void)
 
 /** Forget every terrain (another project was opened). */
 export function forgetTerrains(): void {
+  epoch++;
   forgetTerrainTiles();
   fields.clear();
+  loading.clear();
+  versions.clear();
   meshCache.clear();
   unsavedTerrains.clear();
 }
+
+// A scene switch in the same project must keep painted weights; switching projects must not.
+onAssetChanged((path) => { if (path === undefined) forgetTerrains(); });
 
 /** A terrain's file contents: its grid, gzipped. */
 export async function packTerrain(f: VoxelField): Promise<Uint8Array> {
@@ -127,13 +140,20 @@ export async function packTerrain(f: VoxelField): Promise<Uint8Array> {
 
 /** Save every changed terrain into the project. */
 export async function saveTerrains(dir: string): Promise<string | null> {
+  const source = assetSourceVersion();
   for (const file of [...unsavedTerrains]) {
     const f = fields.get(file);
     if (!f) continue;
     const name = file.split('/').pop()!;
-    const r = await window.cocoa.projects.writeTerrain(dir, name, await packTerrain(f));
+    const version = terrainVersion(file);
+    const bytes = await packTerrain(f);
+    if (source !== assetSourceVersion()) return 'The project changed during terrain save.';
+    const r = await window.cocoa.projects.writeTerrain(dir, name, bytes);
     if (!r.ok) return r.error;
-    unsavedTerrains.delete(file);
+    if (source !== assetSourceVersion()) return 'The project changed during terrain save.';
+    // Reloading the scene/game must read the newly painted weights, not the old blob.
+    forgetAsset(file);
+    if (fields.get(file) === f && terrainVersion(file) === version) unsavedTerrains.delete(file);
   }
   return null;
 }
@@ -152,7 +172,7 @@ const WHITE = (() => {
  */
 function terrainMaterial(colours: string[], textures: string[], tile: number, onDraw: () => void): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
-  const layers = colours.map((c) => new THREE.Color(c).convertSRGBToLinear());
+  const layers = colours.map((c) => new THREE.Color(c));
   const maps = { value: [WHITE, WHITE, WHITE, WHITE] as THREE.Texture[] };
   const has = { value: new THREE.Vector4(0, 0, 0, 0) };
   const sources: THREE.Material[] = [];
@@ -162,12 +182,13 @@ function terrainMaterial(colours: string[], textures: string[], tile: number, on
     const look = (): void => {
       const src = sources[i] as THREE.MeshStandardMaterial | undefined;
       const map = src?.map;
+      if (src?.color) layers[i]!.copy(src.color);
+      else layers[i]!.set(colours[i]!);
+      maps.value[i] = map ?? WHITE;
+      has.value.setComponent(i, map ? 1 : 0);
       if (map) {
         map.wrapS = map.wrapT = THREE.RepeatWrapping;
         map.needsUpdate = true;
-        maps.value[i] = map;
-        has.value.setComponent(i, 1);
-        layers[i]!.copy(src.color ?? new THREE.Color(1, 1, 1));
       }
       onDraw();
     };
@@ -326,7 +347,11 @@ export class TerrainRenderer {
     const s = this.shown.get(id);
     if (!s) return;
     for (const m of s.chunks.values()) m.geometry.dispose();
-    for (const src of (s.material.userData.sources as THREE.Material[] | undefined) ?? []) src?.dispose();
+    for (const src of (s.material.userData.sources as THREE.Material[] | undefined) ?? []) {
+      if (!src) continue;
+      releaseMaterial(src);
+      src.dispose();
+    }
     s.material.dispose();
     this.group.remove(s.holder);
     this.shown.delete(id);

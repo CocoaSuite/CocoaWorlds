@@ -30,12 +30,12 @@ test('cocoa materials: a graph material, edited, baked and used', async () => {
     await page.getByTestId('material-graph').waitFor();
     await until(() => page.getByTestId('bake-status').textContent(), 'Baked', 30000);
     // (The project file is written a moment after.)
-    await until(async () => (await materials())[0]?.map ?? '', 'assets/textures/generated/graph_material_color.png', 6000);
+    await until(async () => !!(await materials())[0]?.map, true, 6000);
     let m = (await materials())[0];
     assert.equal(m.graph, 'materials/graph_material.cwmat');
-    assert.equal(m.map, 'assets/textures/generated/graph_material_color.png');
-    assert.equal(m.normalMap, 'assets/textures/generated/graph_material_normal.png');
-    assert.equal(m.roughnessMap, 'assets/textures/generated/graph_material_roughness.png');
+    assert.equal(m.map, `assets/textures/generated/cw_${m.id.slice(4)}_color.png`);
+    assert.equal(m.normalMap, `assets/textures/generated/cw_${m.id.slice(4)}_normal.png`);
+    assert.equal(m.roughnessMap, `assets/textures/generated/cw_${m.id.slice(4)}_roughness.png`);
     assert.equal((await graphFile()).format, 'cocoaworlds.material');
     const png = path.join(dir, m.map);
     const firstColour = await fs.readFile(png);
@@ -130,7 +130,7 @@ test('cocoa materials: a graph material, edited, baked and used', async () => {
     await until(async () => (await graphFile()).nodes.some((n) => n.type === 'value'), false, 6000);
     await until(async () => (await materials())[0].roughnessMap, undefined, 30000);
     await page.keyboard.press('Control+z');
-    await until(async () => (await materials())[0].roughnessMap, 'assets/textures/generated/graph_material_roughness.png', 30000);
+    await until(async () => (await materials())[0].roughnessMap, `assets/textures/generated/cw_${m.id.slice(4)}_roughness.png`, 30000);
     await until(() => page.getByTestId('bake-status').textContent(), 'Baked', 30000);
     await page.locator('.react-flow__pane').click({ position: { x: 20, y: 300 } });
     await page.getByTestId('material-preview').waitFor();
