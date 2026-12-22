@@ -316,10 +316,24 @@
         "ru": "Фигура"
       },
       "hint": {
-        "en": "A circle, square, polygon or star, repeated to tile.",
-        "ru": "Круг, квадрат, многоугольник или звезда, повторённые плиткой."
+        "en": "A circle, square, polygon, star, capsule, rounded rectangle, ring, cross or custom mask.",
+        "ru": "Круг, квадрат, многоугольник, звезда, капсула, скруглённый прямоугольник, кольцо, крест или своя маска."
       },
-      "inputs": [],
+      "inputs": [
+        {
+          "id": "custom",
+          "kind": "grey",
+          "label": {
+            "en": "Custom mask",
+            "ru": "Своя маска"
+          },
+          "fallback": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
       "output": "grey",
       "params": [
         {
@@ -357,6 +371,41 @@
               "label": {
                 "en": "Star",
                 "ru": "Звезда"
+              }
+            },
+            {
+              "value": "capsule",
+              "label": {
+                "en": "Capsule",
+                "ru": "Капсула"
+              }
+            },
+            {
+              "value": "rounded",
+              "label": {
+                "en": "Rounded rectangle",
+                "ru": "Скруглённый прямоугольник"
+              }
+            },
+            {
+              "value": "ring",
+              "label": {
+                "en": "Ring",
+                "ru": "Кольцо"
+              }
+            },
+            {
+              "value": "cross",
+              "label": {
+                "en": "Cross",
+                "ru": "Крест"
+              }
+            },
+            {
+              "value": "custom",
+              "label": {
+                "en": "Custom mask",
+                "ru": "Своя маска"
               }
             }
           ]
@@ -427,8 +476,8 @@
           "default": true
         }
       ],
-      "glsl": "vec2 p = p_wrap > 0.5 ? fract(uv * p_tiles) - 0.5 : (uv - 0.5) * p_tiles;\nfloat a0 = radians(p_angle); p = mat2(cos(a0), -sin(a0), sin(a0), cos(a0)) * p;\nfloat d;\nif (p_kind < 0.5) d = length(p) * 2.;\nelse if (p_kind < 1.5) d = max(abs(p.x), abs(p.y)) * 2.;\nelse {\n  float a = atan(p.x, -p.y) + PI; float r = 2. * PI / p_sides;\n  d = cos(floor(0.5 + a / r) * r - a) * length(p) * 2.;\n  if (p_kind > 2.5) { float k = abs(fract(a / r) - 0.5) * 2.; d *= mix(1.6, 0.8, k); }\n}\nfloat s = max(p_softness * 0.5, 0.002);\noutColor = vec4(vec3(1. - smoothstep(p_size - s, p_size + s, d)), 1.);",
-      "hash": "ebc88405"
+      "glsl": "vec2 p = p_wrap > 0.5 ? fract(uv * p_tiles) - 0.5 : (uv - 0.5) * p_tiles;\nfloat a0 = radians(p_angle); p = mat2(cos(a0), -sin(a0), sin(a0), cos(a0)) * p;\nfloat d;\nif (p_kind < 0.5) d = length(p) * 2.;\nelse if (p_kind < 1.5) d = max(abs(p.x), abs(p.y)) * 2.;\nelse if (p_kind < 3.5) {\n  float a = atan(p.x, -p.y) + PI; float r = 2. * PI / p_sides;\n  d = cos(floor(0.5 + a / r) * r - a) * length(p) * 2.;\n  if (p_kind > 2.5) { float k = abs(fract(a / r) - 0.5) * 2.; d *= mix(1.6, 0.8, k); }\n}\nelse if (p_kind < 4.5) d = length(vec2(p.x, max(abs(p.y)-p_size*.22,0.)))*3.2;\nelse if (p_kind < 5.5) { vec2 q=abs(p)*2.-vec2(p_size*.8,p_size*.55); d=length(max(q,0.))+min(max(q.x,q.y),0.)+p_size*.8; }\nelse if (p_kind < 6.5) d=abs(length(p)*2.-p_size*.72)*3.4;\nelse if (p_kind < 7.5) d=min(max(abs(p.x)*2.,abs(p.y)*5.),max(abs(p.x)*5.,abs(p.y)*2.));\nelse { vec2 q=p/max(p_size,.0001)+.5; float v=all(greaterThanEqual(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))?inG_custom(q):0.;outColor=vec4(vec3(v),1.);return; }\nfloat s = max(p_softness * 0.5, 0.002);\noutColor = vec4(vec3(1. - smoothstep(p_size - s, p_size + s, d)), 1.);",
+      "hash": "5e12db05"
     },
     {
       "type": "gradient",
@@ -802,11 +851,11 @@
       "type": "color",
       "group": "make",
       "label": {
-        "en": "Colour",
+        "en": "Color",
         "ru": "Цвет"
       },
       "hint": {
-        "en": "One flat colour.",
+        "en": "One flat color.",
         "ru": "Один ровный цвет."
       },
       "inputs": [],
@@ -816,7 +865,7 @@
           "id": "color",
           "kind": "color",
           "label": {
-            "en": "Colour",
+            "en": "Color",
             "ru": "Цвет"
           },
           "default": "#b08c64"
@@ -1565,7 +1614,7 @@
         "ru": "Заливка областей"
       },
       "hint": {
-        "en": "Give each separate white shape of a mask (each brick, tile, plank) its own value: a random grey or colour, a gradient across it, or where it is.",
+        "en": "Give each separate white shape of a mask (each brick, tile, plank) its own value: a random grey or color, a gradient across it, or where it is.",
         "ru": "Дать каждой отдельной белой фигуре маски (кирпичу, плитке, доске) своё значение: случайный серый или цвет, градиент по ней или её положение. Точно для прямоугольных фигур."
       },
       "inputs": [
@@ -1604,7 +1653,7 @@
             {
               "value": "colour",
               "label": {
-                "en": "Random colour",
+                "en": "Random color",
                 "ru": "Случайный цвет"
               }
             },
@@ -2308,6 +2357,48 @@
                 "en": "Difference",
                 "ru": "Разница"
               }
+            },
+            {
+              "value": "hardLight",
+              "label": {
+                "en": "Hard light",
+                "ru": "Жёсткий свет"
+              }
+            },
+            {
+              "value": "softLight",
+              "label": {
+                "en": "Soft light",
+                "ru": "Мягкий свет"
+              }
+            },
+            {
+              "value": "dodge",
+              "label": {
+                "en": "Color dodge",
+                "ru": "Осветление основы"
+              }
+            },
+            {
+              "value": "burn",
+              "label": {
+                "en": "Color burn",
+                "ru": "Затемнение основы"
+              }
+            },
+            {
+              "value": "exclusion",
+              "label": {
+                "en": "Exclusion",
+                "ru": "Исключение"
+              }
+            },
+            {
+              "value": "linearLight",
+              "label": {
+                "en": "Linear light",
+                "ru": "Линейный свет"
+              }
             }
           ]
         },
@@ -2343,8 +2434,8 @@
           "max": 1
         }
       ],
-      "glsl": "vec3 a = inC_top(uv).rgb, b = inC_bottom(uv).rgb; vec3 r;\n// Black to alpha: the top's black background turns see-through, so a coloured picture sits on the bottom one.\n// Darks below the cutoff fade out; colours above stay solid. Soft edges keep their full colour.\nfloat al = 1.;\nif (p_blackAlpha > 0.5) { float mx = max(a.r, max(a.g, a.b)); al = smoothstep(0., p_cutoff, mx); a = mx > 1e-4 ? a / mx * max(mx, min(p_cutoff, 1.)) : a; }\nint m = int(p_mode + 0.5);\nif (m == 0) r = a; else if (m == 1) r = a + b; else if (m == 2) r = b - a; else if (m == 3) r = a * b;\nelse if (m == 4) r = 1. - (1. - a) * (1. - b);\nelse if (m == 5) r = mix(2. * a * b, 1. - 2. * (1. - a) * (1. - b), step(0.5, b));\nelse if (m == 6) r = max(a, b); else if (m == 7) r = min(a, b); else r = abs(a - b);\noutColor = vec4(clamp(mix(b, r, inG_mask(uv) * p_opacity * al), 0., 1.), 1.);",
-      "hash": "d39a15ff"
+      "glsl": "vec3 a = inC_top(uv).rgb, b = inC_bottom(uv).rgb; vec3 r;\n// Black to alpha: the top's black background turns see-through, so a coloured picture sits on the bottom one.\n// Darks below the cutoff fade out; colours above stay solid. Soft edges keep their full colour.\nfloat al = 1.;\nif (p_blackAlpha > 0.5) { float mx = max(a.r, max(a.g, a.b)); al = smoothstep(0., p_cutoff, mx); a = mx > 1e-4 ? a / mx * max(mx, min(p_cutoff, 1.)) : a; }\nint m = int(p_mode + 0.5);\nif (m == 0) r = a; else if (m == 1) r = a + b; else if (m == 2) r = b - a; else if (m == 3) r = a * b;\nelse if (m == 4) r = 1. - (1. - a) * (1. - b);\nelse if (m == 5) r = mix(2. * a * b, 1. - 2. * (1. - a) * (1. - b), step(0.5, b));\nelse if (m == 6) r = max(a, b); else if (m == 7) r = min(a, b); else if (m == 8) r = abs(a - b);\nelse if (m == 9) r = mix(2.*a*b,1.-2.*(1.-a)*(1.-b),step(.5,a));\nelse if (m == 10) { vec3 d=mix(((16.*b-12.)*b+4.)*b,sqrt(max(b,0.)),step(.25,b));r=mix(b-(1.-2.*a)*b*(1.-b),b+(2.*a-1.)*(d-b),step(.5,a)); }\nelse if (m == 11) r = mix(min(vec3(1.),b/max(1.-a,vec3(1e-5))),vec3(0.),step(b,vec3(0.)));\nelse if (m == 12) r = mix(1.-min(vec3(1.),(1.-b)/max(a,vec3(1e-5))),vec3(1.),step(vec3(1.),b));\nelse if (m == 13) r = a+b-2.*a*b; else r = b+2.*a-1.;\noutColor = vec4(clamp(mix(b, r, inG_mask(uv) * p_opacity * al), 0., 1.), 1.);",
+      "hash": "6ab776dc"
     },
     {
       "type": "switch",
@@ -2408,7 +2499,7 @@
         "ru": "Карта градиента"
       },
       "hint": {
-        "en": "Colour a grey picture: black takes the left colour, white the right.",
+        "en": "Color a grey picture: black takes the left color, white the right.",
         "ru": "Раскрасить серую картинку: чёрное берёт левый цвет, белое — правый."
       },
       "inputs": [
@@ -2432,7 +2523,7 @@
           "id": "ramp",
           "kind": "ramp",
           "label": {
-            "en": "Colours",
+            "en": "Colors",
             "ru": "Цвета"
           },
           "default": [
@@ -2458,7 +2549,7 @@
         "ru": "Тон, насыщенность, яркость"
       },
       "hint": {
-        "en": "Shift the colours round the wheel, make them stronger or greyer, lighter or darker.",
+        "en": "Shift the colors round the wheel, make them stronger or greyer, lighter or darker.",
         "ru": "Сдвинуть цвета по кругу, сделать насыщеннее или серее, светлее или темнее."
       },
       "inputs": [
@@ -2520,11 +2611,11 @@
       "type": "tint",
       "group": "colour",
       "label": {
-        "en": "Colourise",
+        "en": "Colorize",
         "ru": "Окрасить"
       },
       "hint": {
-        "en": "Tint a picture with one colour.",
+        "en": "Tint a picture with one color.",
         "ru": "Окрасить картинку одним цветом."
       },
       "inputs": [
@@ -2548,7 +2639,7 @@
           "id": "color",
           "kind": "color",
           "label": {
-            "en": "Colour",
+            "en": "Color",
             "ru": "Цвет"
           },
           "default": "#c08040"
@@ -4327,6 +4418,62 @@
                 "en": "Average",
                 "ru": "Среднее"
               }
+            },
+            {
+              "value": "mod",
+              "label": {
+                "en": "Modulo",
+                "ru": "Остаток"
+              }
+            },
+            {
+              "value": "sin",
+              "label": {
+                "en": "Sine (cycles)",
+                "ru": "Синус (циклы)"
+              }
+            },
+            {
+              "value": "cos",
+              "label": {
+                "en": "Cosine (cycles)",
+                "ru": "Косинус (циклы)"
+              }
+            },
+            {
+              "value": "log",
+              "label": {
+                "en": "Logarithmic remap",
+                "ru": "Логарифмическое преобразование"
+              }
+            },
+            {
+              "value": "sqrt",
+              "label": {
+                "en": "Square root",
+                "ru": "Квадратный корень"
+              }
+            },
+            {
+              "value": "lt",
+              "label": {
+                "en": "A < B",
+                "ru": "А < Б"
+              }
+            },
+            {
+              "value": "gt",
+              "label": {
+                "en": "A > B",
+                "ru": "А > Б"
+              }
+            },
+            {
+              "value": "eq",
+              "label": {
+                "en": "Approximately equal",
+                "ru": "Приблизительно равно"
+              }
             }
           ]
         },
@@ -4342,8 +4489,8 @@
           "max": 4
         }
       ],
-      "glsl": "float a = inG_a(uv); float b = h_b > 0.5 ? inG_b(uv) : p_value; int m = int(p_op + 0.5); float r;\nif (m == 0) r = a + b; else if (m == 1) r = a - b; else if (m == 2) r = a * b; else if (m == 3) r = a / max(abs(b), 1e-4) * sign(b + 1e-9);\nelse if (m == 4) r = min(a, b); else if (m == 5) r = max(a, b); else if (m == 6) r = pow(max(a, 0.), b); else if (m == 7) r = abs(a - b); else r = (a + b) * 0.5;\noutColor = vec4(vec3(clamp(r, 0., 1.)), 1.);",
-      "hash": "60cdd1e1"
+      "glsl": "float a = inG_a(uv); float b = h_b > 0.5 ? inG_b(uv) : p_value; int m = int(p_op + 0.5); float r;\nif (m == 0) r = a + b; else if (m == 1) r = a - b; else if (m == 2) r = a * b; else if (m == 3) r = a / max(abs(b), 1e-4) * sign(b + 1e-9);\nelse if (m == 4) r = min(a, b); else if (m == 5) r = max(a, b); else if (m == 6) r = pow(max(a, 0.), b); else if (m == 7) r = abs(a - b); else if (m == 8) r = (a + b) * 0.5;\nelse if (m == 9) r = abs(b)<1e-5?0.:mod(a,abs(b)); else if (m == 10) r = .5+.5*sin(a*2.*PI); else if (m == 11) r = .5+.5*cos(a*2.*PI);\nelse if (m == 12) r = log(1.+max(a,0.)*9.)/log(10.); else if (m == 13) r = sqrt(max(a,0.)); else if (m == 14) r = a<b?1.:0.; else if (m == 15) r = a>b?1.:0.; else r = abs(a-b)<.001?1.:0.;\noutColor = vec4(vec3(clamp(r, 0., 1.)), 1.);",
+      "hash": "a69e5ec1"
     },
     {
       "type": "heightBlend",
@@ -4361,7 +4508,7 @@
           "id": "top",
           "kind": "color",
           "label": {
-            "en": "Top colour",
+            "en": "Top color",
             "ru": "Верхний цвет"
           },
           "fallback": [
@@ -4387,7 +4534,7 @@
           "id": "bottom",
           "kind": "color",
           "label": {
-            "en": "Bottom colour",
+            "en": "Bottom color",
             "ru": "Нижний цвет"
           },
           "fallback": [
@@ -4446,7 +4593,7 @@
             {
               "value": "colour",
               "label": {
-                "en": "Colour",
+                "en": "Color",
                 "ru": "Цвет"
               }
             },
@@ -4478,7 +4625,7 @@
         "ru": "Собрать каналы"
       },
       "hint": {
-        "en": "Make a colour from three greys as its red, green and blue.",
+        "en": "Make a color from three greys as its red, green and blue.",
         "ru": "Собрать цвет из трёх серых как красный, зелёный и синий."
       },
       "inputs": [
@@ -4535,7 +4682,7 @@
         "ru": "Взять канал"
       },
       "hint": {
-        "en": "One channel of a colour as grey: red, green, blue, or brightness.",
+        "en": "One channel of a color as grey: red, green, blue, or brightness.",
         "ru": "Один канал цвета как серое: красный, зелёный, синий или яркость."
       },
       "inputs": [
@@ -4602,11 +4749,11 @@
       "type": "colorSelect",
       "group": "combine",
       "label": {
-        "en": "Colour to mask",
+        "en": "Color to mask",
         "ru": "Цвет в маску"
       },
       "hint": {
-        "en": "White where the picture is close to a colour: pick out one part to treat differently.",
+        "en": "White where the picture is close to a color: pick out one part to treat differently.",
         "ru": "Белое там, где картинка близка к цвету: выделить часть, чтобы обработать отдельно."
       },
       "inputs": [
@@ -4630,7 +4777,7 @@
           "id": "color",
           "kind": "color",
           "label": {
-            "en": "Colour",
+            "en": "Color",
             "ru": "Цвет"
           },
           "default": "#808080"
@@ -4665,11 +4812,11 @@
       "type": "replaceColor",
       "group": "colour",
       "label": {
-        "en": "Replace colour",
+        "en": "Replace color",
         "ru": "Заменить цвет"
       },
       "hint": {
-        "en": "Swap one colour for another (and its near shades).",
+        "en": "Swap one color for another (and its near shades).",
         "ru": "Заменить один цвет другим (и близкие оттенки)."
       },
       "inputs": [
@@ -4741,7 +4888,7 @@
         "ru": "Обесцветить"
       },
       "hint": {
-        "en": "Take the colour out, partly or fully.",
+        "en": "Take the color out, partly or fully.",
         "ru": "Убрать цвет, частично или полностью."
       },
       "inputs": [
@@ -4780,11 +4927,11 @@
       "type": "colorVariation",
       "group": "colour",
       "label": {
-        "en": "Colour variation",
+        "en": "Color variation",
         "ru": "Разнообразие цвета"
       },
       "hint": {
-        "en": "Break up a flat colour with large, soft shifts in brightness and hue.",
+        "en": "Break up a flat color with large, soft shifts in brightness and hue.",
         "ru": "Оживить ровный цвет крупными мягкими сдвигами яркости и тона."
       },
       "inputs": [
@@ -4858,7 +5005,7 @@
         "ru": "Теплее или холоднее"
       },
       "hint": {
-        "en": "Shift the colours warmer (orange) or cooler (blue), and greener or pinker.",
+        "en": "Shift the colors warmer (orange) or cooler (blue), and greener or pinker.",
         "ru": "Сдвинуть цвета теплее (оранжевее) или холоднее (синее), и зеленее или розовее."
       },
       "inputs": [
@@ -6426,11 +6573,11 @@
       "type": "colorCells",
       "group": "make",
       "label": {
-        "en": "Colour cells",
+        "en": "Color cells",
         "ru": "Цветные ячейки"
       },
       "hint": {
-        "en": "Cells (Voronoi) or squares, each a random colour between two colours or of a random hue: mosaics, stained glass, terrazzo.",
+        "en": "Cells (Voronoi) or squares, each a random color between two colors or of a random hue: mosaics, stained glass, terrazzo.",
         "ru": "Ячейки (Вороной) или квадраты, каждая случайного цвета между двумя цветами или случайного оттенка: мозаика, витраж, терраццо."
       },
       "inputs": [],
@@ -6465,7 +6612,7 @@
           "id": "mode",
           "kind": "choice",
           "label": {
-            "en": "Colours",
+            "en": "Colors",
             "ru": "Цвета"
           },
           "default": "between",
@@ -6473,7 +6620,7 @@
             {
               "value": "between",
               "label": {
-                "en": "Between two colours",
+                "en": "Between two colors",
                 "ru": "Между двумя цветами"
               }
             },
@@ -6490,7 +6637,7 @@
           "id": "a",
           "kind": "color",
           "label": {
-            "en": "Colour A",
+            "en": "Color A",
             "ru": "Цвет A"
           },
           "default": "#2f5d8a"
@@ -6499,7 +6646,7 @@
           "id": "b",
           "kind": "color",
           "label": {
-            "en": "Colour B",
+            "en": "Color B",
             "ru": "Цвет B"
           },
           "default": "#d9a441"
@@ -7234,7 +7381,7 @@
       "type": "colorBalance",
       "group": "colour",
       "label": {
-        "en": "Colour balance",
+        "en": "Color balance",
         "ru": "Цветовой баланс"
       },
       "hint": {
@@ -7308,7 +7455,7 @@
         "ru": "Радужная палитра"
       },
       "hint": {
-        "en": "Colour a grey picture by a smooth looping palette: rainbows, oil slicks, heat, sci-fi glows.",
+        "en": "Color a grey picture by a smooth looping palette: rainbows, oil slicks, heat, sci-fi glows.",
         "ru": "Раскрасить серую картинку плавной зацикленной палитрой: радуга, бензиновые разводы, жар, неон."
       },
       "inputs": [
@@ -8864,12 +9011,12 @@
       "type": "matColor",
       "group": "materialize",
       "label": {
-        "en": "Photo to colour",
-        "ru": "Photo to colour"
+        "en": "Photo to color",
+        "ru": "Photo to color"
       },
       "hint": {
-        "en": "The photo’s colour with the broad light and shadow taken out, so the material isn’t lit twice.",
-        "ru": "The photo’s colour with the broad light and shadow taken out, so the material isn’t lit twice."
+        "en": "The photo’s color with the broad light and shadow taken out, so the material isn’t lit twice.",
+        "ru": "The photo’s color with the broad light and shadow taken out, so the material isn’t lit twice."
       },
       "inputs": [
         {
@@ -9301,8 +9448,8 @@
         "ru": "Photo to metal"
       },
       "hint": {
-        "en": "White where the photo is close to the metal’s colour: pick the colour of the bare metal in it.",
-        "ru": "White where the photo is close to the metal’s colour: pick the colour of the bare metal in it."
+        "en": "White where the photo is close to the metal’s color: pick the color of the bare metal in it.",
+        "ru": "White where the photo is close to the metal’s color: pick the color of the bare metal in it."
       },
       "inputs": [
         {
@@ -9325,8 +9472,8 @@
           "id": "color",
           "kind": "color",
           "label": {
-            "en": "Metal colour",
-            "ru": "Metal colour"
+            "en": "Metal color",
+            "ru": "Metal color"
           },
           "default": "#d6dade"
         },
@@ -10667,14 +10814,2081 @@
       "hash": "51f6c0d6"
     },
     {
+      "type": "gaborNoise",
+      "group": "make",
+      "label": {
+        "en": "Gabor noise",
+        "ru": "Шум Габора"
+      },
+      "hint": {
+        "en": "Periodic localized directional wave kernels.",
+        "ru": "Периодические направленные волновые ядра."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "angle",
+          "kind": "number",
+          "label": {
+            "en": "Angle",
+            "ru": "Угол"
+          },
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 1
+        },
+        {
+          "id": "frequency",
+          "kind": "number",
+          "label": {
+            "en": "Frequency",
+            "ru": "Частота"
+          },
+          "default": 3,
+          "min": 0.5,
+          "max": 10,
+          "step": 0.01
+        },
+        {
+          "id": "spread",
+          "kind": "number",
+          "label": {
+            "en": "Spread",
+            "ru": "Ширина ядра"
+          },
+          "default": 0.55,
+          "min": 0.15,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "vec2 q=uv*p_scale,c=floor(q); float a=p_angle*PI/180.; vec2 dir=vec2(cos(a),sin(a)); float sum=0.,w=0.;\nfor(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 k=c+vec2(float(x),float(y));vec2 h=mod(k,p_scale)+seedv(p_seed);vec2 d=q-k-hash22(h);float g=exp(-dot(d,d)/(p_spread*p_spread));sum+=g*cos(2.*PI*(dot(d,dir)*p_frequency+hash12(h+3.)));w+=g;}\nfloat v=.5+.5*sum/max(w,1e-5);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "4a5fb0b2"
+    },
+    {
+      "type": "perlinWorms",
+      "group": "make",
+      "label": {
+        "en": "Perlin worms",
+        "ru": "Извилистые линии"
+      },
+      "hint": {
+        "en": "Warped periodic ridges forming winding paths.",
+        "ru": "Искажённые периодические линии."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "width",
+          "kind": "number",
+          "label": {
+            "en": "Width",
+            "ru": "Ширина"
+          },
+          "default": 0.12,
+          "min": 0.005,
+          "max": 0.49,
+          "step": 0.005
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "vec2 q=uv*p_scale;float w=gradNoise(q,p_scale,p_seed)-.5;float f=abs(sin(2.*PI*(q.x+3.*p_amount*w)));float v=1.-smoothstep(p_width,p_width+.04,f);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "c45dc814"
+    },
+    {
+      "type": "voronoiFracture",
+      "group": "make",
+      "label": {
+        "en": "Voronoi fracture",
+        "ru": "Разлом Вороного"
+      },
+      "hint": {
+        "en": "Cell boundaries form a fracture mask.",
+        "ru": "Границы ячеек образуют маску трещин."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "width",
+          "kind": "number",
+          "label": {
+            "en": "Width",
+            "ru": "Ширина"
+          },
+          "default": 0.12,
+          "min": 0.005,
+          "max": 0.49,
+          "step": 0.005
+        },
+        {
+          "id": "jitter",
+          "kind": "number",
+          "label": {
+            "en": "Jitter",
+            "ru": "Разброс"
+          },
+          "default": 0.9,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "vec3 f=voronoi(uv,p_scale,p_jitter,p_seed);float v=1.-smoothstep(p_width*.25,p_width*.25+.015,f.y-f.x);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "32fbf0e3"
+    },
+    {
+      "type": "arabicMosaic",
+      "group": "make",
+      "label": {
+        "en": "Arabic mosaic",
+        "ru": "Арабская мозаика"
+      },
+      "hint": {
+        "en": "Interlaced eight-point geometric ornament.",
+        "ru": "Переплетённый восьмилучевой орнамент."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "width",
+          "kind": "number",
+          "label": {
+            "en": "Width",
+            "ru": "Ширина"
+          },
+          "default": 0.12,
+          "min": 0.005,
+          "max": 0.49,
+          "step": 0.005
+        }
+      ],
+      "glsl": "vec2 q=abs(fract(uv*p_scale)-.5);float d1=abs(max(q.x,q.y)-.32);float d2=abs((q.x+q.y)*.70710678-.32);float v=1.-smoothstep(p_width*.2,p_width*.2+.015,min(d1,d2));\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "e39218d6"
+    },
+    {
+      "type": "chainmail",
+      "group": "make",
+      "label": {
+        "en": "Chainmail",
+        "ru": "Кольчуга"
+      },
+      "hint": {
+        "en": "Alternating interlocking ring pattern.",
+        "ru": "Узор из чередующихся колец."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "width",
+          "kind": "number",
+          "label": {
+            "en": "Width",
+            "ru": "Ширина"
+          },
+          "default": 0.12,
+          "min": 0.005,
+          "max": 0.49,
+          "step": 0.005
+        }
+      ],
+      "glsl": "vec2 q=uv*p_scale;float d=10.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 k=floor(q)+vec2(float(x),float(y));vec2 a=q-k-vec2(.5+.25*mod(mod(k.y,p_scale),2.),.5);float r=length(a*vec2(1.,1.25));d=min(d,abs(r-.43));}float v=1.-smoothstep(p_width*.35,p_width*.35+.025,d);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "eb1be298"
+    },
+    {
+      "type": "fabricKnit",
+      "group": "make",
+      "label": {
+        "en": "Fabric knit",
+        "ru": "Вязаное полотно"
+      },
+      "hint": {
+        "en": "Alternating looping yarn ridges.",
+        "ru": "Чередующиеся петли пряжи."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "width",
+          "kind": "number",
+          "label": {
+            "en": "Width",
+            "ru": "Ширина"
+          },
+          "default": 0.12,
+          "min": 0.005,
+          "max": 0.49,
+          "step": 0.005
+        }
+      ],
+      "glsl": "vec2 q=uv*p_scale;vec2 f=fract(q);float t=abs(f.x-.5);float d=abs(t-(.16+.11*sin(2.*PI*f.y)));float v=1.-smoothstep(p_width*.35,p_width*.35+.025,d);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "193d381a"
+    },
+    {
+      "type": "perforatedSurface",
+      "group": "make",
+      "label": {
+        "en": "Perforated surface",
+        "ru": "Перфорация"
+      },
+      "hint": {
+        "en": "Periodic round holes on a square or staggered grid.",
+        "ru": "Периодические отверстия на обычной или шахматной сетке."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "hole",
+          "kind": "number",
+          "label": {
+            "en": "Hole radius",
+            "ru": "Радиус отверстия"
+          },
+          "default": 0.28,
+          "min": 0.03,
+          "max": 0.49,
+          "step": 0.01
+        },
+        {
+          "id": "stagger",
+          "kind": "bool",
+          "label": {
+            "en": "Stagger",
+            "ru": "Смещение"
+          },
+          "default": true
+        }
+      ],
+      "glsl": "vec2 q=uv*p_scale;q.x+=p_stagger*.25*cos(PI*mod(floor(q.y),p_scale));float d=length(fract(q)-.5);float v=smoothstep(p_hole,p_hole+.02,d);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "8c19d703"
+    },
+    {
+      "type": "roofShingles",
+      "group": "make",
+      "label": {
+        "en": "Roof shingles",
+        "ru": "Кровельная черепица"
+      },
+      "hint": {
+        "en": "Staggered overlapping shingle height pattern.",
+        "ru": "Рельеф перекрывающихся рядов черепицы."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "columns",
+          "kind": "int",
+          "label": {
+            "en": "Columns",
+            "ru": "Столбцы"
+          },
+          "default": 6,
+          "min": 1,
+          "max": 32
+        },
+        {
+          "id": "rows",
+          "kind": "int",
+          "label": {
+            "en": "Rows",
+            "ru": "Ряды"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 32
+        },
+        {
+          "id": "width",
+          "kind": "number",
+          "label": {
+            "en": "Width",
+            "ru": "Ширина"
+          },
+          "default": 0.12,
+          "min": 0.005,
+          "max": 0.49,
+          "step": 0.005
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "vec2 q=uv*vec2(p_columns,p_rows);float row=mod(floor(q.y),p_rows);q.x+=.5*mod(row,2.);vec2 f=fract(q);float seam=smoothstep(0.,p_width,min(f.x,1.-f.x));float h=hash12(mod(floor(q),vec2(p_columns,p_rows))+seedv(p_seed));float v=seam*(.25+.55*f.y+.2*p_amount*h)*smoothstep(0.,.04,f.y);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "9936f1d1"
+    },
+    {
+      "type": "directionalDistance",
+      "group": "change",
+      "label": {
+        "en": "Directional distance",
+        "ru": "Направленное расстояние"
+      },
+      "hint": {
+        "en": "Bounded distance to a mask along a ray.",
+        "ru": "Расстояние до маски вдоль луча."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "grey",
+          "label": {
+            "en": "Mask",
+            "ru": "Маска"
+          },
+          "fallback": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        },
+        {
+          "id": "angle",
+          "kind": "number",
+          "label": {
+            "en": "Angle",
+            "ru": "Угол"
+          },
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 1
+        }
+      ],
+      "glsl": "float a=p_angle*PI/180.;vec2 d=vec2(cos(a),sin(a));float v=0.;for(int k=0;k<=32;k++){float t=float(k)/32.;if(inG_in(uv-d*t*p_radius)>.5){v=1.-t;break;}}\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "8e383ab2"
+    },
+    {
+      "type": "signedDistanceField",
+      "group": "change",
+      "label": {
+        "en": "Signed distance field (sampled)",
+        "ru": "Знаковое поле расстояний (приближ.)"
+      },
+      "hint": {
+        "en": "Bounded radial approximation; 0.5 is the mask boundary.",
+        "ru": "Приближённое радиальное расстояние; 0,5 — граница."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "grey",
+          "label": {
+            "en": "Mask",
+            "ru": "Маска"
+          },
+          "fallback": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        }
+      ],
+      "glsl": "float inside=step(.5,inG_in(uv));float best=1.;for(int r=1;r<=12;r++){float t=float(r)/12.;for(int a=0;a<16;a++){float th=float(a)*PI/8.;float k=step(.5,inG_in(uv+vec2(cos(th),sin(th))*t*p_radius));if(k!=inside)best=min(best,t);}if(best<1.)break;}float v=.5+(inside-.5)*best;\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "c936e88f"
+    },
+    {
+      "type": "medianFilter",
+      "group": "change",
+      "label": {
+        "en": "Median filter",
+        "ru": "Медианный фильтр"
+      },
+      "hint": {
+        "en": "Median of nine samples per channel.",
+        "ru": "Медиана девяти выборок по каждому каналу."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        }
+      ],
+      "glsl": "vec3 s[9];int k=0;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){s[k]=inC_in(uv+vec2(float(x),float(y))*p_radius).rgb;k++;}\nfor(int a=0;a<9;a++)for(int b=a+1;b<9;b++){vec3 lo=min(s[a],s[b]),hi=max(s[a],s[b]);s[a]=lo;s[b]=hi;}outColor=vec4(s[4],1.);",
+      "hash": "c85dd43b"
+    },
+    {
+      "type": "bilateralBlur",
+      "group": "change",
+      "label": {
+        "en": "Bilateral blur",
+        "ru": "Двустороннее размытие"
+      },
+      "hint": {
+        "en": "Blur with color-sensitive weights to preserve edges.",
+        "ru": "Размытие с учётом цветовых границ."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        },
+        {
+          "id": "sensitivity",
+          "kind": "number",
+          "label": {
+            "en": "Edge sensitivity",
+            "ru": "Чувствительность"
+          },
+          "default": 12,
+          "min": 0,
+          "max": 64,
+          "step": 0.5
+        }
+      ],
+      "glsl": "vec3 base=inC_in(uv).rgb,sum=vec3(0.);float total=0.;for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 d=vec2(float(x),float(y));vec3 c=inC_in(uv+d*p_radius*.5).rgb;vec3 e=c-base;float w=exp(-dot(d,d)*.3-dot(e,e)*p_sensitivity);sum+=c*w;total+=w;}outColor=vec4(sum/max(total,1e-5),1.);",
+      "hash": "fca90e62"
+    },
+    {
+      "type": "anisotropicBlur",
+      "group": "change",
+      "label": {
+        "en": "Anisotropic blur",
+        "ru": "Анизотропное размытие"
+      },
+      "hint": {
+        "en": "Blur along a direction modulated by a grayscale angle map.",
+        "ru": "Размытие вдоль направления карты углов."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "id": "direction",
+          "kind": "grey",
+          "label": {
+            "en": "Direction",
+            "ru": "Направление"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        },
+        {
+          "id": "angle",
+          "kind": "number",
+          "label": {
+            "en": "Angle",
+            "ru": "Угол"
+          },
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 1
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        }
+      ],
+      "glsl": "float a=p_angle*PI/180.+(inG_direction(uv)-.5)*2.*PI*p_amount*h_direction;vec2 d=vec2(cos(a),sin(a));vec3 s=vec3(0.);for(int k=-8;k<=8;k++)s+=inC_in(uv+d*float(k)*p_radius/8.).rgb;outColor=vec4(s/17.,1.);",
+      "hash": "40c8ffdc"
+    },
+    {
+      "type": "displacement",
+      "group": "change",
+      "label": {
+        "en": "XY displacement",
+        "ru": "Смещение XY"
+      },
+      "hint": {
+        "en": "Independent signed horizontal and vertical displacement maps.",
+        "ru": "Независимые карты горизонтального и вертикального смещения."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "id": "x",
+          "kind": "grey",
+          "label": {
+            "en": "X offset",
+            "ru": "Смещение X"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "id": "y",
+          "kind": "grey",
+          "label": {
+            "en": "Y offset",
+            "ru": "Смещение Y"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "xAmount",
+          "kind": "number",
+          "label": {
+            "en": "X strength",
+            "ru": "Сила X"
+          },
+          "default": 0.05,
+          "min": -0.5,
+          "max": 0.5,
+          "step": 0.01
+        },
+        {
+          "id": "yAmount",
+          "kind": "number",
+          "label": {
+            "en": "Y strength",
+            "ru": "Сила Y"
+          },
+          "default": 0.05,
+          "min": -0.5,
+          "max": 0.5,
+          "step": 0.01
+        }
+      ],
+      "glsl": "vec2 d=vec2((inG_x(uv)-.5)*p_xAmount,(inG_y(uv)-.5)*p_yAmount)*2.;outColor=inC_in(uv+d);",
+      "hash": "eab4558b"
+    },
+    {
+      "type": "kaleidoscope",
+      "group": "change",
+      "label": {
+        "en": "Kaleidoscope",
+        "ru": "Калейдоскоп"
+      },
+      "hint": {
+        "en": "Fold a texture into mirrored angular sectors.",
+        "ru": "Зеркальные угловые сектора текстуры."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "segments",
+          "kind": "int",
+          "label": {
+            "en": "Segments",
+            "ru": "Секторы"
+          },
+          "default": 6,
+          "min": 2,
+          "max": 24
+        },
+        {
+          "id": "angle",
+          "kind": "number",
+          "label": {
+            "en": "Angle",
+            "ru": "Угол"
+          },
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 1
+        }
+      ],
+      "glsl": "vec2 q=uv-.5;float a=atan(q.y,q.x)+p_angle*PI/180.;float w=2.*PI/p_segments;a=abs(mod(a+w*.5,w)-w*.5);outColor=inC_in(.5+length(q)*vec2(cos(a),sin(a)));",
+      "hash": "82add059"
+    },
+    {
+      "type": "quadTransform",
+      "group": "change",
+      "label": {
+        "en": "Quad transform",
+        "ru": "Четырёхугольная трансформация"
+      },
+      "hint": {
+        "en": "Inverse bilinear mapping from four corners; outside is black.",
+        "ru": "Обратное билинейное преобразование по четырём углам."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "tlX",
+          "kind": "number",
+          "label": {
+            "en": "TL X",
+            "ru": "TL X"
+          },
+          "default": 0,
+          "min": -0.5,
+          "max": 1.5,
+          "step": 0.01
+        },
+        {
+          "id": "tlY",
+          "kind": "number",
+          "label": {
+            "en": "TL Y",
+            "ru": "TL Y"
+          },
+          "default": 0,
+          "min": -0.5,
+          "max": 1.5,
+          "step": 0.01
+        },
+        {
+          "id": "trX",
+          "kind": "number",
+          "label": {
+            "en": "TR X",
+            "ru": "TR X"
+          },
+          "default": 1,
+          "min": -0.5,
+          "max": 1.5,
+          "step": 0.01
+        },
+        {
+          "id": "trY",
+          "kind": "number",
+          "label": {
+            "en": "TR Y",
+            "ru": "TR Y"
+          },
+          "default": 0,
+          "min": -0.5,
+          "max": 1.5,
+          "step": 0.01
+        },
+        {
+          "id": "blX",
+          "kind": "number",
+          "label": {
+            "en": "BL X",
+            "ru": "BL X"
+          },
+          "default": 0,
+          "min": -0.5,
+          "max": 1.5,
+          "step": 0.01
+        },
+        {
+          "id": "blY",
+          "kind": "number",
+          "label": {
+            "en": "BL Y",
+            "ru": "BL Y"
+          },
+          "default": 1,
+          "min": -0.5,
+          "max": 1.5,
+          "step": 0.01
+        },
+        {
+          "id": "brX",
+          "kind": "number",
+          "label": {
+            "en": "BR X",
+            "ru": "BR X"
+          },
+          "default": 1,
+          "min": -0.5,
+          "max": 1.5,
+          "step": 0.01
+        },
+        {
+          "id": "brY",
+          "kind": "number",
+          "label": {
+            "en": "BR Y",
+            "ru": "BR Y"
+          },
+          "default": 1,
+          "min": -0.5,
+          "max": 1.5,
+          "step": 0.01
+        }
+      ],
+      "glsl": "vec2 a=vec2(p_tlX,p_tlY),b=vec2(p_trX,p_trY)-a,c=vec2(p_blX,p_blY)-a,d=vec2(p_brX,p_brY)-a-b-c;vec2 q=uv;for(int k=0;k<8;k++){vec2 e=a+b*q.x+c*q.y+d*q.x*q.y-uv;vec2 j=b+d*q.y,l=c+d*q.x;float det=j.x*l.y-j.y*l.x;if(abs(det)<1e-6)break;q-=vec2(l.y*e.x-l.x*e.y,-j.y*e.x+j.x*e.y)/det;}vec2 err=a+b*q.x+c*q.y+d*q.x*q.y-uv;outColor=(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.)))||length(err)>.001)?vec4(0.,0.,0.,1.):inC_in(clamp(q,vec2(0.),vec2(1.-u_px*.5)));",
+      "hash": "2cb756e8"
+    },
+    {
+      "type": "atlasSampler",
+      "group": "change",
+      "label": {
+        "en": "Atlas sampler",
+        "ru": "Выбор из атласа"
+      },
+      "hint": {
+        "en": "Sample one atlas cell, inset to reduce bleeding.",
+        "ru": "Выбор ячейки атласа с отступом от границ."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "columns",
+          "kind": "int",
+          "label": {
+            "en": "Columns",
+            "ru": "Столбцы"
+          },
+          "default": 4,
+          "min": 1,
+          "max": 32
+        },
+        {
+          "id": "rows",
+          "kind": "int",
+          "label": {
+            "en": "Rows",
+            "ru": "Строки"
+          },
+          "default": 4,
+          "min": 1,
+          "max": 32
+        },
+        {
+          "id": "index",
+          "kind": "int",
+          "label": {
+            "en": "Index",
+            "ru": "Индекс"
+          },
+          "default": 0,
+          "min": 0,
+          "max": 1023
+        },
+        {
+          "id": "inset",
+          "kind": "number",
+          "label": {
+            "en": "Inset",
+            "ru": "Отступ"
+          },
+          "default": 0.01,
+          "min": 0,
+          "max": 0.2,
+          "step": 0.001
+        }
+      ],
+      "glsl": "vec2 grid=vec2(p_columns,p_rows);float k=clamp(p_index,0.,p_columns*p_rows-1.);vec2 c=vec2(mod(k,p_columns),floor(k/p_columns));outColor=inC_in((c+mix(vec2(p_inset),vec2(1.-p_inset),uv))/grid);",
+      "hash": "bab4fb23"
+    },
+    {
+      "type": "seamlessStamp",
+      "group": "combine",
+      "label": {
+        "en": "Seamless stamp",
+        "ru": "Бесшовный штамп"
+      },
+      "hint": {
+        "en": "Overlay a masked decal using wrapped coordinates.",
+        "ru": "Наложение декали с маской и периодическим переносом."
+      },
+      "inputs": [
+        {
+          "id": "base",
+          "kind": "color",
+          "label": {
+            "en": "Base",
+            "ru": "Основа"
+          },
+          "fallback": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "decal",
+          "kind": "color",
+          "label": {
+            "en": "Decal",
+            "ru": "Декаль"
+          },
+          "fallback": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "mask",
+          "kind": "grey",
+          "label": {
+            "en": "Decal mask",
+            "ru": "Маска декали"
+          },
+          "fallback": [
+            1,
+            1,
+            1
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "x",
+          "kind": "number",
+          "label": {
+            "en": "Center X",
+            "ru": "Центр X"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "y",
+          "kind": "number",
+          "label": {
+            "en": "Center Y",
+            "ru": "Центр Y"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "size",
+          "kind": "number",
+          "label": {
+            "en": "Size",
+            "ru": "Размер"
+          },
+          "default": 0.4,
+          "min": 0.01,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "angle",
+          "kind": "number",
+          "label": {
+            "en": "Angle",
+            "ru": "Угол"
+          },
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 1
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        }
+      ],
+      "glsl": "vec2 q=fract(uv-vec2(p_x,p_y)+.5)-.5;float a=-p_angle*PI/180.;q=mat2(cos(a),sin(a),-sin(a),cos(a))*q/p_size+.5;float m=all(greaterThanEqual(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))?inG_mask(q)*p_amount:0.;outColor=vec4(mix(inC_base(uv).rgb,inC_decal(q).rgb,m),1.);",
+      "hash": "6df808f4"
+    },
+    {
+      "type": "pitting",
+      "group": "surface",
+      "label": {
+        "en": "Pitting",
+        "ru": "Точечная коррозия"
+      },
+      "hint": {
+        "en": "Subtract randomized small depressions from height.",
+        "ru": "Случайные мелкие углубления на карте высоты."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "grey",
+          "label": {
+            "en": "Height",
+            "ru": "Высота"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "density",
+          "kind": "number",
+          "label": {
+            "en": "Density",
+            "ru": "Плотность"
+          },
+          "default": 0.6,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "depth",
+          "kind": "number",
+          "label": {
+            "en": "Depth",
+            "ru": "Глубина"
+          },
+          "default": 0.3,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "width",
+          "kind": "number",
+          "label": {
+            "en": "Width",
+            "ru": "Ширина"
+          },
+          "default": 0.12,
+          "min": 0.005,
+          "max": 0.49,
+          "step": 0.005
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "vec2 q=uv*p_scale;float pit=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 k=floor(q)+vec2(float(x),float(y));vec2 h=mod(k,p_scale)+seedv(p_seed);float d=length(q-k-hash22(h));if(hash12(h+8.)<p_density)pit=max(pit,1.-smoothstep(0.,p_width,d));}float v=inG_in(uv)-p_depth*pit;\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "b3d3674e"
+    },
+    {
+      "type": "paintPeeling",
+      "group": "surface",
+      "label": {
+        "en": "Paint peeling",
+        "ru": "Отслоение краски"
+      },
+      "hint": {
+        "en": "Threshold a distorted noise field, with optional damage mask.",
+        "ru": "Пороговая маска отслоения с дополнительной маской повреждения."
+      },
+      "inputs": [
+        {
+          "id": "damage",
+          "kind": "grey",
+          "label": {
+            "en": "Damage mask",
+            "ru": "Маска повреждений"
+          },
+          "fallback": [
+            1,
+            1,
+            1
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "vec2 d=vec2(gradNoise(uv*p_scale,p_scale,p_seed),gradNoise(uv*p_scale,p_scale,p_seed+1.))-.5;float f=fbm(uv+d/p_scale,p_scale,4.,.6,0.,p_seed+3.);float v=smoothstep(1.-p_amount-.04,1.-p_amount+.04,f)*inG_damage(uv);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "7f2f8564"
+    },
+    {
+      "type": "rustSpread",
+      "group": "surface",
+      "label": {
+        "en": "Rust spread (sampled)",
+        "ru": "Распространение ржавчины (приближ.)"
+      },
+      "hint": {
+        "en": "Bounded expansion of a corrosion mask with noisy edges.",
+        "ru": "Расширение маски коррозии с неровными краями."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "grey",
+          "label": {
+            "en": "Mask",
+            "ru": "Маска"
+          },
+          "fallback": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        },
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "float v=inG_in(uv);float rad=p_radius*mix(1.,fbm(uv,p_scale,3.,.5,0.,p_seed),p_amount);for(int r=1;r<=4;r++)for(int a=0;a<12;a++){float t=float(a)*PI/6.;v=max(v,inG_in(uv+vec2(cos(t),sin(t))*rad*float(r)/4.)*(1.-.1*float(r)));}\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "c0ff2331"
+    },
+    {
+      "type": "waterStains",
+      "group": "surface",
+      "label": {
+        "en": "Water stains",
+        "ru": "Водяные разводы"
+      },
+      "hint": {
+        "en": "Noisy rings and mineral residue around cell-shaped stains.",
+        "ru": "Неровные кольца и минеральные разводы."
+      },
+      "inputs": [],
+      "output": "grey",
+      "params": [
+        {
+          "id": "scale",
+          "kind": "int",
+          "label": {
+            "en": "Scale",
+            "ru": "Масштаб"
+          },
+          "default": 8,
+          "min": 1,
+          "max": 64
+        },
+        {
+          "id": "width",
+          "kind": "number",
+          "label": {
+            "en": "Width",
+            "ru": "Ширина"
+          },
+          "default": 0.12,
+          "min": 0.005,
+          "max": 0.49,
+          "step": 0.005
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "vec3 f=voronoi(uv,p_scale,1.,p_seed);float d=f.x+(fbm(uv,p_scale*2.,3.,.5,0.,p_seed+1.)-.5)*p_amount*.3;float v=1.-smoothstep(p_width*.25,p_width*.25+.035,abs(d-.35));\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "b2fe3c0b"
+    },
+    {
+      "type": "impactDamage",
+      "group": "surface",
+      "label": {
+        "en": "Impact damage",
+        "ru": "Ударные повреждения"
+      },
+      "hint": {
+        "en": "Radial dent and raised rim stamped into a height field.",
+        "ru": "Круговая вмятина с приподнятым краем на карте высот."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "grey",
+          "label": {
+            "en": "Height",
+            "ru": "Высота"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "x",
+          "kind": "number",
+          "label": {
+            "en": "Center X",
+            "ru": "Центр X"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "y",
+          "kind": "number",
+          "label": {
+            "en": "Center Y",
+            "ru": "Центр Y"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        },
+        {
+          "id": "depth",
+          "kind": "number",
+          "label": {
+            "en": "Depth",
+            "ru": "Глубина"
+          },
+          "default": 0.3,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "rim",
+          "kind": "number",
+          "label": {
+            "en": "Rim height",
+            "ru": "Высота края"
+          },
+          "default": 0.15,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        }
+      ],
+      "glsl": "float d=length(fract(uv-vec2(p_x,p_y)+.5)-.5)/p_radius;float dent=1.-smoothstep(0.,.85,d);float rim=1.-smoothstep(.0,.2,abs(d-.85));float v=inG_in(uv)-p_depth*dent+p_rim*rim;\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "bd4779b5"
+    },
+    {
+      "type": "normalToCurvature",
+      "group": "surface",
+      "label": {
+        "en": "Normal to curvature",
+        "ru": "Нормали в кривизну"
+      },
+      "hint": {
+        "en": "Estimate curvature from changes of tangent normal components.",
+        "ru": "Оценка кривизны по изменению компонентов нормали."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Normal",
+            "ru": "Нормаль"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            1
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        },
+        {
+          "id": "strength",
+          "kind": "number",
+          "label": {
+            "en": "Strength",
+            "ru": "Сила"
+          },
+          "default": 1,
+          "min": 0,
+          "max": 8,
+          "step": 0.01
+        }
+      ],
+      "glsl": "vec2 d=vec2(p_radius,0.);float dx=inC_in(uv+d).r-inC_in(uv-d).r;d=d.yx;float dy=inC_in(uv+d).g-inC_in(uv-d).g;float v=.5+(dx+dy)*p_strength*.5;\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "d6701b37"
+    },
+    {
+      "type": "normalFormatConverter",
+      "group": "surface",
+      "label": {
+        "en": "Normal format converter",
+        "ru": "Конвертер нормалей"
+      },
+      "hint": {
+        "en": "Flip the green channel between DirectX and OpenGL conventions.",
+        "ru": "Инверсия зелёного канала между DirectX и OpenGL."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Normal",
+            "ru": "Нормаль"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            1
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [],
+      "glsl": "vec3 c=inC_in(uv).rgb;outColor=vec4(c.r,1.-c.g,c.b,1.);",
+      "hash": "4094ed6e"
+    },
+    {
+      "type": "bentNormal",
+      "group": "surface",
+      "label": {
+        "en": "Bent normal (sampled)",
+        "ru": "Изогнутая нормаль (приближ.)"
+      },
+      "hint": {
+        "en": "Approximate unoccluded direction from surrounding heights.",
+        "ru": "Приближённое направление незатенённого пространства."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "grey",
+          "label": {
+            "en": "Height",
+            "ru": "Высота"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        }
+      ],
+      "glsl": "float h=inG_in(uv);vec3 s=vec3(0.,0.,1.);for(int a=0;a<16;a++){float t=float(a)*PI/8.;vec2 d=vec2(cos(t),sin(t));float rise=max(0.,inG_in(uv+d*p_radius)-h);s.xy-=d*rise*p_amount;}outColor=vec4(normalize(s)*.5+.5,1.);",
+      "hash": "05971ecc"
+    },
+    {
+      "type": "directionalOcclusion",
+      "group": "surface",
+      "label": {
+        "en": "Directional occlusion",
+        "ru": "Направленное затенение"
+      },
+      "hint": {
+        "en": "Sample horizon height along a chosen direction.",
+        "ru": "Выборки высоты вдоль заданного направления."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "grey",
+          "label": {
+            "en": "Height",
+            "ru": "Высота"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "radius",
+          "kind": "number",
+          "label": {
+            "en": "Radius",
+            "ru": "Радиус"
+          },
+          "default": 0.02,
+          "min": 0.001,
+          "max": 0.15,
+          "step": 0.001
+        },
+        {
+          "id": "angle",
+          "kind": "number",
+          "label": {
+            "en": "Angle",
+            "ru": "Угол"
+          },
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 1
+        },
+        {
+          "id": "strength",
+          "kind": "number",
+          "label": {
+            "en": "Strength",
+            "ru": "Сила"
+          },
+          "default": 2,
+          "min": 0,
+          "max": 12,
+          "step": 0.01
+        }
+      ],
+      "glsl": "float a=p_angle*PI/180.;vec2 d=vec2(cos(a),sin(a));float h=inG_in(uv),o=0.;for(int k=1;k<=24;k++){float t=float(k)/24.;o=max(o,max(0.,inG_in(uv+d*p_radius*t)-h)/(t+.1));}float v=1.-o*p_strength;\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "799c6a20"
+    },
+    {
+      "type": "heightBlendMask",
+      "group": "combine",
+      "label": {
+        "en": "Height blend mask",
+        "ru": "Маска смешивания высот"
+      },
+      "hint": {
+        "en": "Reusable weight for matching PBR channel blends.",
+        "ru": "Единая маска смешивания каналов PBR."
+      },
+      "inputs": [
+        {
+          "id": "top",
+          "kind": "grey",
+          "label": {
+            "en": "Top height",
+            "ru": "Верхняя высота"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        },
+        {
+          "id": "bottom",
+          "kind": "grey",
+          "label": {
+            "en": "Bottom height",
+            "ru": "Нижняя высота"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "grey",
+      "params": [
+        {
+          "id": "offset",
+          "kind": "number",
+          "label": {
+            "en": "Offset",
+            "ru": "Смещение"
+          },
+          "default": 0,
+          "min": -1,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "softness",
+          "kind": "number",
+          "label": {
+            "en": "Softness",
+            "ru": "Мягкость"
+          },
+          "default": 0.1,
+          "min": 0.001,
+          "max": 1,
+          "step": 0.01
+        }
+      ],
+      "glsl": "float d=inG_top(uv)+p_offset-inG_bottom(uv);float v=smoothstep(-p_softness,p_softness,d);\noutColor=vec4(vec3(clamp(v,0.,1.)),1.);",
+      "hash": "5abba49b"
+    },
+    {
+      "type": "normalRotation",
+      "group": "surface",
+      "label": {
+        "en": "Normal rotation",
+        "ru": "Поворот нормалей"
+      },
+      "hint": {
+        "en": "Rotate texture coordinates and tangent normal vectors together.",
+        "ru": "Совместный поворот координат и векторов нормалей."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Normal",
+            "ru": "Нормаль"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            1
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "angle",
+          "kind": "number",
+          "label": {
+            "en": "Angle",
+            "ru": "Угол"
+          },
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 1
+        }
+      ],
+      "glsl": "float a=p_angle*PI/180.;mat2 r=mat2(cos(a),sin(a),-sin(a),cos(a));vec3 n=inC_in(transpose(r)*(uv-.5)+.5).rgb*2.-1.;n.xy=r*n.xy;outColor=vec4(normalize(n+vec3(0.,0.,1e-6))*.5+.5,1.);",
+      "hash": "9b3e8550"
+    },
+    {
+      "type": "selectiveColorCorrection",
+      "group": "colour",
+      "label": {
+        "en": "Selective color correction",
+        "ru": "Выборочная коррекция цвета"
+      },
+      "hint": {
+        "en": "Adjust hue, saturation and value near a selected hue.",
+        "ru": "Коррекция оттенка, насыщенности и яркости выбранного цвета."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "target",
+          "kind": "number",
+          "label": {
+            "en": "Target hue",
+            "ru": "Целевой тон"
+          },
+          "default": 0,
+          "min": 0,
+          "max": 360,
+          "step": 1
+        },
+        {
+          "id": "range",
+          "kind": "number",
+          "label": {
+            "en": "Hue range",
+            "ru": "Диапазон тона"
+          },
+          "default": 45,
+          "min": 1,
+          "max": 180,
+          "step": 1
+        },
+        {
+          "id": "hue",
+          "kind": "number",
+          "label": {
+            "en": "Hue shift",
+            "ru": "Сдвиг тона"
+          },
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 1
+        },
+        {
+          "id": "saturation",
+          "kind": "number",
+          "label": {
+            "en": "Saturation shift",
+            "ru": "Насыщенность"
+          },
+          "default": 0,
+          "min": -1,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "value",
+          "kind": "number",
+          "label": {
+            "en": "Value shift",
+            "ru": "Яркость"
+          },
+          "default": 0,
+          "min": -1,
+          "max": 1,
+          "step": 0.01
+        }
+      ],
+      "glsl": "vec3 c=rgb2hsv(inC_in(uv).rgb);float d=abs(fract(c.x-p_target/360.+.5)-.5)*360.;float w=(1.-smoothstep(0.,p_range,d))*smoothstep(0.,.05,c.y);c.x=fract(c.x+p_hue*w/360.);c.yz=clamp(c.yz+vec2(p_saturation,p_value)*w,0.,1.);outColor=vec4(hsv2rgb(c),1.);",
+      "hash": "e5dc2799"
+    },
+    {
+      "type": "dither",
+      "group": "colour",
+      "label": {
+        "en": "Dither",
+        "ru": "Дизеринг"
+      },
+      "hint": {
+        "en": "Quantize colors with ordered or seeded noise dithering.",
+        "ru": "Квантование цвета с упорядоченным или случайным дизерингом."
+      },
+      "inputs": [
+        {
+          "id": "in",
+          "kind": "color",
+          "label": {
+            "en": "Input",
+            "ru": "Вход"
+          },
+          "fallback": [
+            0.5,
+            0.5,
+            0.5
+          ]
+        }
+      ],
+      "output": "color",
+      "params": [
+        {
+          "id": "levels",
+          "kind": "int",
+          "label": {
+            "en": "Levels",
+            "ru": "Уровни"
+          },
+          "default": 8,
+          "min": 2,
+          "max": 32
+        },
+        {
+          "id": "grid",
+          "kind": "int",
+          "label": {
+            "en": "Grid size",
+            "ru": "Размер сетки"
+          },
+          "default": 256,
+          "min": 4,
+          "max": 2048
+        },
+        {
+          "id": "amount",
+          "kind": "number",
+          "label": {
+            "en": "Amount",
+            "ru": "Сила"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.01
+        },
+        {
+          "id": "ordered",
+          "kind": "bool",
+          "label": {
+            "en": "Ordered",
+            "ru": "Упорядоченный"
+          },
+          "default": true
+        },
+        {
+          "id": "seed",
+          "kind": "seed",
+          "label": {
+            "en": "Seed",
+            "ru": "Зерно"
+          },
+          "default": 0
+        }
+      ],
+      "glsl": "vec2 q=floor(uv*p_grid);vec2 f=mod(q,2.);float b=mod(f.x+f.y,2.)*2.+f.y;float t=mix(hash12(q+seedv(p_seed)),(b+.5)/4.,p_ordered)-.5;float k=p_levels-1.;outColor=vec4(clamp(floor(inC_in(uv).rgb*k+.5+t*p_amount)/k,0.,1.),1.);",
+      "hash": "bd815a19"
+    },
+    {
       "type": "outColor",
       "group": "output",
       "label": {
-        "en": "Colour",
+        "en": "Color",
         "ru": "Цвет"
       },
       "hint": {
-        "en": "The material’s colour.",
+        "en": "The material’s color.",
         "ru": "Цвет материала."
       },
       "inputs": [
@@ -10682,7 +12896,7 @@
           "id": "in",
           "kind": "color",
           "label": {
-            "en": "Colour",
+            "en": "Color",
             "ru": "Цвет"
           },
           "fallback": [
@@ -10866,7 +13080,7 @@
         "ru": "Свечение"
       },
       "hint": {
-        "en": "Where it glows, and in what colour (black: no glow).",
+        "en": "Where it glows, and in what color (black: no glow).",
         "ru": "Где светится и каким цветом (чёрное — не светится)."
       },
       "inputs": [
@@ -10926,11 +13140,11 @@
       "type": "outWearColor",
       "group": "output",
       "label": {
-        "en": "Wear colour",
+        "en": "Wear color",
         "ru": "Цвет износа"
       },
       "hint": {
-        "en": "The wear layer’s colour (bare metal under paint, dust): shown on edges, in creases or on top, as the material’s Wear settings say.",
+        "en": "The wear layer’s color (bare metal under paint, dust): shown on edges, in creases or on top, as the material’s Wear settings say.",
         "ru": "Цвет слоя износа (металл под краской, пыль): виден на краях, в углах или сверху, как задано в настройках износа материала."
       },
       "inputs": [
@@ -10938,7 +13152,7 @@
           "id": "in",
           "kind": "color",
           "label": {
-            "en": "Wear colour",
+            "en": "Wear color",
             "ru": "Цвет износа"
           },
           "fallback": [

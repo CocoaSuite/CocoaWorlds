@@ -3,7 +3,7 @@
 <!-- Written from packages/materials/src/catalog.ts. Do not edit by hand: run
      CW_WRITE_CATALOG=1 npx vitest run packages/materials/test/catalog.test.ts -->
 
-Catalog version 1, for graph format `cocoaworlds.material` version 1. 151 nodes.
+Catalog version 1, for graph format `cocoaworlds.material` version 1. 182 nodes.
 How a node is evaluated (uniforms, inputs, uv) is in [the format spec](../cocoamat-format.md), section 5;
 the same data as JSON, with the shared GLSL library, is in [nodes.json](nodes.json).
 
@@ -115,13 +115,17 @@ outColor = vec4(vec3(h), 1.);
 
 ### Shape — `shape`
 
-A circle, square, polygon or star, repeated to tile.
+A circle, square, polygon, star, capsule, rounded rectangle, ring, cross or custom mask.
 
-Makes: grey · hash `ebc88405`
+Makes: grey · hash `5e12db05`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `custom` (Custom mask) | grey | 0, 0, 0 |
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
-| `kind` (Kind) | choice | 0 `circle`, 1 `square`, 2 `polygon`, 3 `star` | `circle` |
+| `kind` (Kind) | choice | 0 `circle`, 1 `square`, 2 `polygon`, 3 `star`, 4 `capsule`, 5 `rounded`, 6 `ring`, 7 `cross`, 8 `custom` | `circle` |
 | `sides` (Sides) | int | 3 – 12 | `6` |
 | `size` (Size) | number | 0 – 1.5 | `0.7` |
 | `softness` (Softness) | number | 0 – 1 | `0.05` |
@@ -135,11 +139,16 @@ float a0 = radians(p_angle); p = mat2(cos(a0), -sin(a0), sin(a0), cos(a0)) * p;
 float d;
 if (p_kind < 0.5) d = length(p) * 2.;
 else if (p_kind < 1.5) d = max(abs(p.x), abs(p.y)) * 2.;
-else {
+else if (p_kind < 3.5) {
   float a = atan(p.x, -p.y) + PI; float r = 2. * PI / p_sides;
   d = cos(floor(0.5 + a / r) * r - a) * length(p) * 2.;
   if (p_kind > 2.5) { float k = abs(fract(a / r) - 0.5) * 2.; d *= mix(1.6, 0.8, k); }
 }
+else if (p_kind < 4.5) d = length(vec2(p.x, max(abs(p.y)-p_size*.22,0.)))*3.2;
+else if (p_kind < 5.5) { vec2 q=abs(p)*2.-vec2(p_size*.8,p_size*.55); d=length(max(q,0.))+min(max(q.x,q.y),0.)+p_size*.8; }
+else if (p_kind < 6.5) d=abs(length(p)*2.-p_size*.72)*3.4;
+else if (p_kind < 7.5) d=min(max(abs(p.x)*2.,abs(p.y)*5.),max(abs(p.x)*5.,abs(p.y)*2.));
+else { vec2 q=p/max(p_size,.0001)+.5; float v=all(greaterThanEqual(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))?inG_custom(q):0.;outColor=vec4(vec3(v),1.);return; }
 float s = max(p_softness * 0.5, 0.002);
 outColor = vec4(vec3(1. - smoothstep(p_size - s, p_size + s, d)), 1.);
 ```
@@ -257,15 +266,15 @@ Makes: color · hash `af716a1e`
 outColor = p_image_ok > 0.5 ? vec4(texture(p_image, uv).rgb, 1.) : vec4(mod(floor(uv.x * 8.) + floor(uv.y * 8.), 2.) * vec3(1., 0., 0.86), 1.);
 ```
 
-### Colour — `color`
+### Color — `color`
 
-One flat colour.
+One flat color.
 
 Makes: color · hash `8ec5675c`
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
-| `color` (Colour) | color |  | `#b08c64` |
+| `color` (Color) | color |  | `#b08c64` |
 
 ```glsl
 outColor = vec4(p_color, 1.);
@@ -986,18 +995,18 @@ float e = (1. - p_sharpness) * 0.5 + 0.01; v = mix(v, smoothstep(0.5 - e, 0.5 + 
 outColor = vec4(vec3(v), 1.);
 ```
 
-### Colour cells — `colorCells`
+### Color cells — `colorCells`
 
-Cells (Voronoi) or squares, each a random colour between two colours or of a random hue: mosaics, stained glass, terrazzo.
+Cells (Voronoi) or squares, each a random color between two colors or of a random hue: mosaics, stained glass, terrazzo.
 
 Makes: color · hash `d5261809`
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
 | `shape` (Cells) | choice | 0 `voronoi`, 1 `squares` | `voronoi` |
-| `mode` (Colours) | choice | 0 `between`, 1 `hues` | `between` |
-| `a` (Colour A) | color |  | `#2f5d8a` |
-| `b` (Colour B) | color |  | `#d9a441` |
+| `mode` (Colors) | choice | 0 `between`, 1 `hues` | `between` |
+| `a` (Color A) | color |  | `#2f5d8a` |
+| `b` (Color B) | color |  | `#d9a441` |
 | `saturation` (Saturation (any hue)) | number | 0 – 1 | `0.6` |
 | `scale` (Scale) | int | 1 – 64 | `8` |
 | `gap` (Gap) | number | 0 – 0.3 | `0.04` |
@@ -1466,6 +1475,147 @@ for (int ring = 0; ring < 4; ring++) {
 outColor = vec4(result,1.);
 ```
 
+### Gabor noise — `gaborNoise`
+
+Periodic localized directional wave kernels.
+
+Makes: grey · hash `4a5fb0b2`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `angle` (Angle) | number | -180 – 180 (step 1) | `0` |
+| `frequency` (Frequency) | number | 0.5 – 10 (step 0.01) | `3` |
+| `spread` (Spread) | number | 0.15 – 1 (step 0.01) | `0.55` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec2 q=uv*p_scale,c=floor(q); float a=p_angle*PI/180.; vec2 dir=vec2(cos(a),sin(a)); float sum=0.,w=0.;
+for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 k=c+vec2(float(x),float(y));vec2 h=mod(k,p_scale)+seedv(p_seed);vec2 d=q-k-hash22(h);float g=exp(-dot(d,d)/(p_spread*p_spread));sum+=g*cos(2.*PI*(dot(d,dir)*p_frequency+hash12(h+3.)));w+=g;}
+float v=.5+.5*sum/max(w,1e-5);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Perlin worms — `perlinWorms`
+
+Warped periodic ridges forming winding paths.
+
+Makes: grey · hash `c45dc814`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `width` (Width) | number | 0.005 – 0.49 (step 0.005) | `0.12` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec2 q=uv*p_scale;float w=gradNoise(q,p_scale,p_seed)-.5;float f=abs(sin(2.*PI*(q.x+3.*p_amount*w)));float v=1.-smoothstep(p_width,p_width+.04,f);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Voronoi fracture — `voronoiFracture`
+
+Cell boundaries form a fracture mask.
+
+Makes: grey · hash `32fbf0e3`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `width` (Width) | number | 0.005 – 0.49 (step 0.005) | `0.12` |
+| `jitter` (Jitter) | number | 0 – 1 (step 0.01) | `0.9` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec3 f=voronoi(uv,p_scale,p_jitter,p_seed);float v=1.-smoothstep(p_width*.25,p_width*.25+.015,f.y-f.x);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Arabic mosaic — `arabicMosaic`
+
+Interlaced eight-point geometric ornament.
+
+Makes: grey · hash `e39218d6`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `width` (Width) | number | 0.005 – 0.49 (step 0.005) | `0.12` |
+
+```glsl
+vec2 q=abs(fract(uv*p_scale)-.5);float d1=abs(max(q.x,q.y)-.32);float d2=abs((q.x+q.y)*.70710678-.32);float v=1.-smoothstep(p_width*.2,p_width*.2+.015,min(d1,d2));
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Chainmail — `chainmail`
+
+Alternating interlocking ring pattern.
+
+Makes: grey · hash `eb1be298`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `width` (Width) | number | 0.005 – 0.49 (step 0.005) | `0.12` |
+
+```glsl
+vec2 q=uv*p_scale;float d=10.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 k=floor(q)+vec2(float(x),float(y));vec2 a=q-k-vec2(.5+.25*mod(mod(k.y,p_scale),2.),.5);float r=length(a*vec2(1.,1.25));d=min(d,abs(r-.43));}float v=1.-smoothstep(p_width*.35,p_width*.35+.025,d);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Fabric knit — `fabricKnit`
+
+Alternating looping yarn ridges.
+
+Makes: grey · hash `193d381a`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `width` (Width) | number | 0.005 – 0.49 (step 0.005) | `0.12` |
+
+```glsl
+vec2 q=uv*p_scale;vec2 f=fract(q);float t=abs(f.x-.5);float d=abs(t-(.16+.11*sin(2.*PI*f.y)));float v=1.-smoothstep(p_width*.35,p_width*.35+.025,d);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Perforated surface — `perforatedSurface`
+
+Periodic round holes on a square or staggered grid.
+
+Makes: grey · hash `8c19d703`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `hole` (Hole radius) | number | 0.03 – 0.49 (step 0.01) | `0.28` |
+| `stagger` (Stagger) | bool |  | `true` |
+
+```glsl
+vec2 q=uv*p_scale;q.x+=p_stagger*.25*cos(PI*mod(floor(q.y),p_scale));float d=length(fract(q)-.5);float v=smoothstep(p_hole,p_hole+.02,d);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Roof shingles — `roofShingles`
+
+Staggered overlapping shingle height pattern.
+
+Makes: grey · hash `9936f1d1`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `columns` (Columns) | int | 1 – 32 | `6` |
+| `rows` (Rows) | int | 1 – 32 | `8` |
+| `width` (Width) | number | 0.005 – 0.49 (step 0.005) | `0.12` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec2 q=uv*vec2(p_columns,p_rows);float row=mod(floor(q.y),p_rows);q.x+=.5*mod(row,2.);vec2 f=fract(q);float seam=smoothstep(0.,p_width,min(f.x,1.-f.x));float h=hash12(mod(floor(q),vec2(p_columns,p_rows))+seedv(p_seed));float v=seam*(.25+.55*f.y+.2*p_amount*h)*smoothstep(0.,.04,f.y);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
 ## Change
 
 ### Levels — `levels`
@@ -1702,7 +1852,7 @@ outColor = vec4(inC_in(q).rgb, 1.);
 
 ### Flood fill — `floodFill`
 
-Give each separate white shape of a mask (each brick, tile, plank) its own value: a random grey or colour, a gradient across it, or where it is.
+Give each separate white shape of a mask (each brick, tile, plank) its own value: a random grey or color, a gradient across it, or where it is.
 
 Makes: color · hash `a9ea0ba4`
 
@@ -2696,6 +2846,190 @@ vec2 q=vec2(uv.x+p_x*uv.y,uv.y+p_y*uv.x);
 outColor=vec4(inC_in(fract(q)).rgb,1.);
 ```
 
+### Directional distance — `directionalDistance`
+
+Bounded distance to a mask along a ray.
+
+Makes: grey · hash `8e383ab2`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Mask) | grey | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+| `angle` (Angle) | number | -180 – 180 (step 1) | `0` |
+
+```glsl
+float a=p_angle*PI/180.;vec2 d=vec2(cos(a),sin(a));float v=0.;for(int k=0;k<=32;k++){float t=float(k)/32.;if(inG_in(uv-d*t*p_radius)>.5){v=1.-t;break;}}
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Signed distance field (sampled) — `signedDistanceField`
+
+Bounded radial approximation; 0.5 is the mask boundary.
+
+Makes: grey · hash `c936e88f`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Mask) | grey | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+
+```glsl
+float inside=step(.5,inG_in(uv));float best=1.;for(int r=1;r<=12;r++){float t=float(r)/12.;for(int a=0;a<16;a++){float th=float(a)*PI/8.;float k=step(.5,inG_in(uv+vec2(cos(th),sin(th))*t*p_radius));if(k!=inside)best=min(best,t);}if(best<1.)break;}float v=.5+(inside-.5)*best;
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Median filter — `medianFilter`
+
+Median of nine samples per channel.
+
+Makes: color · hash `c85dd43b`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+
+```glsl
+vec3 s[9];int k=0;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){s[k]=inC_in(uv+vec2(float(x),float(y))*p_radius).rgb;k++;}
+for(int a=0;a<9;a++)for(int b=a+1;b<9;b++){vec3 lo=min(s[a],s[b]),hi=max(s[a],s[b]);s[a]=lo;s[b]=hi;}outColor=vec4(s[4],1.);
+```
+
+### Bilateral blur — `bilateralBlur`
+
+Blur with color-sensitive weights to preserve edges.
+
+Makes: color · hash `fca90e62`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+| `sensitivity` (Edge sensitivity) | number | 0 – 64 (step 0.5) | `12` |
+
+```glsl
+vec3 base=inC_in(uv).rgb,sum=vec3(0.);float total=0.;for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 d=vec2(float(x),float(y));vec3 c=inC_in(uv+d*p_radius*.5).rgb;vec3 e=c-base;float w=exp(-dot(d,d)*.3-dot(e,e)*p_sensitivity);sum+=c*w;total+=w;}outColor=vec4(sum/max(total,1e-5),1.);
+```
+
+### Anisotropic blur — `anisotropicBlur`
+
+Blur along a direction modulated by a grayscale angle map.
+
+Makes: color · hash `40c8ffdc`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+| `direction` (Direction) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+| `angle` (Angle) | number | -180 – 180 (step 1) | `0` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+
+```glsl
+float a=p_angle*PI/180.+(inG_direction(uv)-.5)*2.*PI*p_amount*h_direction;vec2 d=vec2(cos(a),sin(a));vec3 s=vec3(0.);for(int k=-8;k<=8;k++)s+=inC_in(uv+d*float(k)*p_radius/8.).rgb;outColor=vec4(s/17.,1.);
+```
+
+### XY displacement — `displacement`
+
+Independent signed horizontal and vertical displacement maps.
+
+Makes: color · hash `eab4558b`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+| `x` (X offset) | grey | 0.5, 0.5, 0.5 |
+| `y` (Y offset) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `xAmount` (X strength) | number | -0.5 – 0.5 (step 0.01) | `0.05` |
+| `yAmount` (Y strength) | number | -0.5 – 0.5 (step 0.01) | `0.05` |
+
+```glsl
+vec2 d=vec2((inG_x(uv)-.5)*p_xAmount,(inG_y(uv)-.5)*p_yAmount)*2.;outColor=inC_in(uv+d);
+```
+
+### Kaleidoscope — `kaleidoscope`
+
+Fold a texture into mirrored angular sectors.
+
+Makes: color · hash `82add059`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `segments` (Segments) | int | 2 – 24 | `6` |
+| `angle` (Angle) | number | -180 – 180 (step 1) | `0` |
+
+```glsl
+vec2 q=uv-.5;float a=atan(q.y,q.x)+p_angle*PI/180.;float w=2.*PI/p_segments;a=abs(mod(a+w*.5,w)-w*.5);outColor=inC_in(.5+length(q)*vec2(cos(a),sin(a)));
+```
+
+### Quad transform — `quadTransform`
+
+Inverse bilinear mapping from four corners; outside is black.
+
+Makes: color · hash `2cb756e8`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `tlX` (TL X) | number | -0.5 – 1.5 (step 0.01) | `0` |
+| `tlY` (TL Y) | number | -0.5 – 1.5 (step 0.01) | `0` |
+| `trX` (TR X) | number | -0.5 – 1.5 (step 0.01) | `1` |
+| `trY` (TR Y) | number | -0.5 – 1.5 (step 0.01) | `0` |
+| `blX` (BL X) | number | -0.5 – 1.5 (step 0.01) | `0` |
+| `blY` (BL Y) | number | -0.5 – 1.5 (step 0.01) | `1` |
+| `brX` (BR X) | number | -0.5 – 1.5 (step 0.01) | `1` |
+| `brY` (BR Y) | number | -0.5 – 1.5 (step 0.01) | `1` |
+
+```glsl
+vec2 a=vec2(p_tlX,p_tlY),b=vec2(p_trX,p_trY)-a,c=vec2(p_blX,p_blY)-a,d=vec2(p_brX,p_brY)-a-b-c;vec2 q=uv;for(int k=0;k<8;k++){vec2 e=a+b*q.x+c*q.y+d*q.x*q.y-uv;vec2 j=b+d*q.y,l=c+d*q.x;float det=j.x*l.y-j.y*l.x;if(abs(det)<1e-6)break;q-=vec2(l.y*e.x-l.x*e.y,-j.y*e.x+j.x*e.y)/det;}vec2 err=a+b*q.x+c*q.y+d*q.x*q.y-uv;outColor=(any(lessThan(q,vec2(0.)))||any(greaterThan(q,vec2(1.)))||length(err)>.001)?vec4(0.,0.,0.,1.):inC_in(clamp(q,vec2(0.),vec2(1.-u_px*.5)));
+```
+
+### Atlas sampler — `atlasSampler`
+
+Sample one atlas cell, inset to reduce bleeding.
+
+Makes: color · hash `bab4fb23`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `columns` (Columns) | int | 1 – 32 | `4` |
+| `rows` (Rows) | int | 1 – 32 | `4` |
+| `index` (Index) | int | 0 – 1023 | `0` |
+| `inset` (Inset) | number | 0 – 0.2 (step 0.001) | `0.01` |
+
+```glsl
+vec2 grid=vec2(p_columns,p_rows);float k=clamp(p_index,0.,p_columns*p_rows-1.);vec2 c=vec2(mod(k,p_columns),floor(k/p_columns));outColor=inC_in((c+mix(vec2(p_inset),vec2(1.-p_inset),uv))/grid);
+```
+
 ## Combine
 
 ### Reroute — `reroute`
@@ -2716,7 +3050,7 @@ outColor = vec4(inC_in(uv).rgb, 1.);
 
 Put one picture over another: mixed, added, multiplied … and only where a mask is white.
 
-Makes: color · hash `d39a15ff`
+Makes: color · hash `6ab776dc`
 
 | Input | Reads as | Unlinked |
 |---|---|---|
@@ -2726,7 +3060,7 @@ Makes: color · hash `d39a15ff`
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
-| `mode` (Mode) | choice | 0 `mix`, 1 `add`, 2 `subtract`, 3 `multiply`, 4 `screen`, 5 `overlay`, 6 `max`, 7 `min`, 8 `difference` | `mix` |
+| `mode` (Mode) | choice | 0 `mix`, 1 `add`, 2 `subtract`, 3 `multiply`, 4 `screen`, 5 `overlay`, 6 `max`, 7 `min`, 8 `difference`, 9 `hardLight`, 10 `softLight`, 11 `dodge`, 12 `burn`, 13 `exclusion`, 14 `linearLight` | `mix` |
 | `opacity` (Opacity) | number | 0 – 1 | `1` |
 | `blackAlpha` (Black to alpha) | bool |  | `false` |
 | `cutoff` (Black cutoff) | number | 0.005 – 1 | `0.1` |
@@ -2741,7 +3075,12 @@ int m = int(p_mode + 0.5);
 if (m == 0) r = a; else if (m == 1) r = a + b; else if (m == 2) r = b - a; else if (m == 3) r = a * b;
 else if (m == 4) r = 1. - (1. - a) * (1. - b);
 else if (m == 5) r = mix(2. * a * b, 1. - 2. * (1. - a) * (1. - b), step(0.5, b));
-else if (m == 6) r = max(a, b); else if (m == 7) r = min(a, b); else r = abs(a - b);
+else if (m == 6) r = max(a, b); else if (m == 7) r = min(a, b); else if (m == 8) r = abs(a - b);
+else if (m == 9) r = mix(2.*a*b,1.-2.*(1.-a)*(1.-b),step(.5,a));
+else if (m == 10) { vec3 d=mix(((16.*b-12.)*b+4.)*b,sqrt(max(b,0.)),step(.25,b));r=mix(b-(1.-2.*a)*b*(1.-b),b+(2.*a-1.)*(d-b),step(.5,a)); }
+else if (m == 11) r = mix(min(vec3(1.),b/max(1.-a,vec3(1e-5))),vec3(0.),step(b,vec3(0.)));
+else if (m == 12) r = mix(1.-min(vec3(1.),(1.-b)/max(a,vec3(1e-5))),vec3(1.),step(vec3(1.),b));
+else if (m == 13) r = a+b-2.*a*b; else r = b+2.*a-1.;
 outColor = vec4(clamp(mix(b, r, inG_mask(uv) * p_opacity * al), 0., 1.), 1.);
 ```
 
@@ -2768,7 +3107,7 @@ outColor = vec4(p_useB > 0.5 ? inC_b(uv).rgb : inC_a(uv).rgb, 1.);
 
 Combine two greys with a sum: add, subtract, multiply, divide, min, max, power … (B is the number when not linked).
 
-Makes: grey · hash `60cdd1e1`
+Makes: grey · hash `a69e5ec1`
 
 | Input | Reads as | Unlinked |
 |---|---|---|
@@ -2777,13 +3116,15 @@ Makes: grey · hash `60cdd1e1`
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
-| `op` (Sum) | choice | 0 `add`, 1 `sub`, 2 `mul`, 3 `div`, 4 `min`, 5 `max`, 6 `pow`, 7 `diff`, 8 `avg` | `mul` |
+| `op` (Sum) | choice | 0 `add`, 1 `sub`, 2 `mul`, 3 `div`, 4 `min`, 5 `max`, 6 `pow`, 7 `diff`, 8 `avg`, 9 `mod`, 10 `sin`, 11 `cos`, 12 `log`, 13 `sqrt`, 14 `lt`, 15 `gt`, 16 `eq` | `mul` |
 | `value` (B (when not linked)) | number | -1 – 4 | `1` |
 
 ```glsl
 float a = inG_a(uv); float b = h_b > 0.5 ? inG_b(uv) : p_value; int m = int(p_op + 0.5); float r;
 if (m == 0) r = a + b; else if (m == 1) r = a - b; else if (m == 2) r = a * b; else if (m == 3) r = a / max(abs(b), 1e-4) * sign(b + 1e-9);
-else if (m == 4) r = min(a, b); else if (m == 5) r = max(a, b); else if (m == 6) r = pow(max(a, 0.), b); else if (m == 7) r = abs(a - b); else r = (a + b) * 0.5;
+else if (m == 4) r = min(a, b); else if (m == 5) r = max(a, b); else if (m == 6) r = pow(max(a, 0.), b); else if (m == 7) r = abs(a - b); else if (m == 8) r = (a + b) * 0.5;
+else if (m == 9) r = abs(b)<1e-5?0.:mod(a,abs(b)); else if (m == 10) r = .5+.5*sin(a*2.*PI); else if (m == 11) r = .5+.5*cos(a*2.*PI);
+else if (m == 12) r = log(1.+max(a,0.)*9.)/log(10.); else if (m == 13) r = sqrt(max(a,0.)); else if (m == 14) r = a<b?1.:0.; else if (m == 15) r = a>b?1.:0.; else r = abs(a-b)<.001?1.:0.;
 outColor = vec4(vec3(clamp(r, 0., 1.)), 1.);
 ```
 
@@ -2795,9 +3136,9 @@ Makes: color · hash `b84bf5a3`
 
 | Input | Reads as | Unlinked |
 |---|---|---|
-| `top` (Top colour) | color | 1, 1, 1 |
+| `top` (Top color) | color | 1, 1, 1 |
 | `heightTop` (Top height) | grey | 0.5, 0.5, 0.5 |
-| `bottom` (Bottom colour) | color | 0, 0, 0 |
+| `bottom` (Bottom color) | color | 0, 0, 0 |
 | `heightBottom` (Bottom height) | grey | 0.5, 0.5, 0.5 |
 
 | Setting | Kind | Range | Default |
@@ -2815,7 +3156,7 @@ outColor = vec4(r, 1.);
 
 ### Combine channels — `combineChannels`
 
-Make a colour from three greys as its red, green and blue.
+Make a color from three greys as its red, green and blue.
 
 Makes: color · hash `1ec92276`
 
@@ -2831,7 +3172,7 @@ outColor = vec4(inG_r(uv), inG_g(uv), inG_b(uv), 1.);
 
 ### Pick channel — `splitChannel`
 
-One channel of a colour as grey: red, green, blue, or brightness.
+One channel of a color as grey: red, green, blue, or brightness.
 
 Makes: grey · hash `72bbb1cb`
 
@@ -2849,9 +3190,9 @@ float v = k == 0 ? c.r : k == 1 ? c.g : k == 2 ? c.b : dot(c, vec3(0.2126, 0.715
 outColor = vec4(vec3(v), 1.);
 ```
 
-### Colour to mask — `colorSelect`
+### Color to mask — `colorSelect`
 
-White where the picture is close to a colour: pick out one part to treat differently.
+White where the picture is close to a color: pick out one part to treat differently.
 
 Makes: grey · hash `cbcfc721`
 
@@ -2861,7 +3202,7 @@ Makes: grey · hash `cbcfc721`
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
-| `color` (Colour) | color |  | `#808080` |
+| `color` (Color) | color |  | `#808080` |
 | `tolerance` (Tolerance) | number | 0 – 1 | `0.2` |
 | `softness` (Softness) | number | 0 – 1 | `0.2` |
 
@@ -2901,11 +3242,56 @@ if (h_d > 0.5) { if (seen == k) col = inC_d(uv).rgb; seen += 1.; }
 outColor = vec4(col, 1.);
 ```
 
+### Seamless stamp — `seamlessStamp`
+
+Overlay a masked decal using wrapped coordinates.
+
+Makes: color · hash `6df808f4`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `base` (Base) | color | 0, 0, 0 |
+| `decal` (Decal) | color | 1, 1, 1 |
+| `mask` (Decal mask) | grey | 1, 1, 1 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `x` (Center X) | number | 0 – 1 (step 0.01) | `0.5` |
+| `y` (Center Y) | number | 0 – 1 (step 0.01) | `0.5` |
+| `size` (Size) | number | 0.01 – 1 (step 0.01) | `0.4` |
+| `angle` (Angle) | number | -180 – 180 (step 1) | `0` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+
+```glsl
+vec2 q=fract(uv-vec2(p_x,p_y)+.5)-.5;float a=-p_angle*PI/180.;q=mat2(cos(a),sin(a),-sin(a),cos(a))*q/p_size+.5;float m=all(greaterThanEqual(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))?inG_mask(q)*p_amount:0.;outColor=vec4(mix(inC_base(uv).rgb,inC_decal(q).rgb,m),1.);
+```
+
+### Height blend mask — `heightBlendMask`
+
+Reusable weight for matching PBR channel blends.
+
+Makes: grey · hash `5abba49b`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `top` (Top height) | grey | 0.5, 0.5, 0.5 |
+| `bottom` (Bottom height) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `offset` (Offset) | number | -1 – 1 (step 0.01) | `0` |
+| `softness` (Softness) | number | 0.001 – 1 (step 0.01) | `0.1` |
+
+```glsl
+float d=inG_top(uv)+p_offset-inG_bottom(uv);float v=smoothstep(-p_softness,p_softness,d);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
 ## Colour
 
 ### Gradient map — `gradientMap`
 
-Colour a grey picture: black takes the left colour, white the right.
+Color a grey picture: black takes the left color, white the right.
 
 Makes: color · hash `c69e4515`
 
@@ -2915,7 +3301,7 @@ Makes: color · hash `c69e4515`
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
-| `ramp` (Colours) | ramp | 1–8 stops | `[{"at":0,"color":"#1e1a16"},{"at":1,"color":"#e8dcc8"}]` |
+| `ramp` (Colors) | ramp | 1–8 stops | `[{"at":0,"color":"#1e1a16"},{"at":1,"color":"#e8dcc8"}]` |
 
 ```glsl
 outColor = vec4(ramp(inG_in(uv), p_ramp_c, p_ramp_t, p_ramp_n), 1.);
@@ -2923,7 +3309,7 @@ outColor = vec4(ramp(inG_in(uv), p_ramp_c, p_ramp_t, p_ramp_n), 1.);
 
 ### Hue, saturation, lightness — `hsl`
 
-Shift the colours round the wheel, make them stronger or greyer, lighter or darker.
+Shift the colors round the wheel, make them stronger or greyer, lighter or darker.
 
 Makes: color · hash `83a81cf8`
 
@@ -2943,9 +3329,9 @@ h.x = fract(h.x + p_hue / 360.); h.y = clamp(h.y * p_saturation, 0., 1.);
 outColor = vec4(clamp(hsv2rgb(h) + p_lightness, 0., 1.), 1.);
 ```
 
-### Colourise — `tint`
+### Colorize — `tint`
 
-Tint a picture with one colour.
+Tint a picture with one color.
 
 Makes: color · hash `8fcb5e07`
 
@@ -2955,15 +3341,15 @@ Makes: color · hash `8fcb5e07`
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
-| `color` (Colour) | color |  | `#c08040` |
+| `color` (Color) | color |  | `#c08040` |
 
 ```glsl
 outColor = vec4(p_color * inG_in(uv), 1.);
 ```
 
-### Replace colour — `replaceColor`
+### Replace color — `replaceColor`
 
-Swap one colour for another (and its near shades).
+Swap one color for another (and its near shades).
 
 Makes: color · hash `74e45830`
 
@@ -2986,7 +3372,7 @@ outColor = vec4(mix(c, clamp(c + (p_to - p_from), 0., 1.), m), 1.);
 
 ### Desaturate — `desaturate`
 
-Take the colour out, partly or fully.
+Take the color out, partly or fully.
 
 Makes: color · hash `6329b1f8`
 
@@ -3002,9 +3388,9 @@ Makes: color · hash `6329b1f8`
 vec3 c = inC_in(uv).rgb; outColor = vec4(mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), p_amount), 1.);
 ```
 
-### Colour variation — `colorVariation`
+### Color variation — `colorVariation`
 
-Break up a flat colour with large, soft shifts in brightness and hue.
+Break up a flat color with large, soft shifts in brightness and hue.
 
 Makes: color · hash `645a4c2f`
 
@@ -3027,7 +3413,7 @@ outColor = vec4(hsv2rgb(h), 1.);
 
 ### Warm or cool — `temperature`
 
-Shift the colours warmer (orange) or cooler (blue), and greener or pinker.
+Shift the colors warmer (orange) or cooler (blue), and greener or pinker.
 
 Makes: color · hash `48c044fd`
 
@@ -3045,7 +3431,7 @@ vec3 c = inC_in(uv).rgb; c.r += p_warmth * 0.12; c.b -= p_warmth * 0.12; c.g -= 
 outColor = vec4(clamp(c, 0., 1.), 1.);
 ```
 
-### Colour balance — `colorBalance`
+### Color balance — `colorBalance`
 
 Tint the dark, middle and light parts separately: warm highlights, cool shadows, aged looks.
 
@@ -3071,7 +3457,7 @@ outColor = vec4(clamp(c + shift * p_amount, 0., 1.), 1.);
 
 ### Rainbow palette — `palette`
 
-Colour a grey picture by a smooth looping palette: rainbows, oil slicks, heat, sci-fi glows.
+Color a grey picture by a smooth looping palette: rainbows, oil slicks, heat, sci-fi glows.
 
 Makes: color · hash `aa898c0c`
 
@@ -3093,6 +3479,50 @@ else if (k == 3) { c = vec3(2., 1., 0.); d = vec3(0.5, 0.2, 0.25); }
 else if (k == 4) { a = vec3(0.4, 0.6, 0.3); b = vec3(0.4, 0.4, 0.3); c = vec3(1., 1., 0.5); d = vec3(0.8, 0.9, 0.3); }
 float t = inG_in(uv) * p_repeats + p_shift;
 outColor = vec4(clamp(a + b * cos(6.2831853 * (c * t + d)), 0., 1.), 1.);
+```
+
+### Selective color correction — `selectiveColorCorrection`
+
+Adjust hue, saturation and value near a selected hue.
+
+Makes: color · hash `e5dc2799`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `target` (Target hue) | number | 0 – 360 (step 1) | `0` |
+| `range` (Hue range) | number | 1 – 180 (step 1) | `45` |
+| `hue` (Hue shift) | number | -180 – 180 (step 1) | `0` |
+| `saturation` (Saturation shift) | number | -1 – 1 (step 0.01) | `0` |
+| `value` (Value shift) | number | -1 – 1 (step 0.01) | `0` |
+
+```glsl
+vec3 c=rgb2hsv(inC_in(uv).rgb);float d=abs(fract(c.x-p_target/360.+.5)-.5)*360.;float w=(1.-smoothstep(0.,p_range,d))*smoothstep(0.,.05,c.y);c.x=fract(c.x+p_hue*w/360.);c.yz=clamp(c.yz+vec2(p_saturation,p_value)*w,0.,1.);outColor=vec4(hsv2rgb(c),1.);
+```
+
+### Dither — `dither`
+
+Quantize colors with ordered or seeded noise dithering.
+
+Makes: color · hash `bd815a19`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Input) | color | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `levels` (Levels) | int | 2 – 32 | `8` |
+| `grid` (Grid size) | int | 4 – 2048 | `256` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+| `ordered` (Ordered) | bool |  | `true` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec2 q=floor(uv*p_grid);vec2 f=mod(q,2.);float b=mod(f.x+f.y,2.)*2.+f.y;float t=mix(hash12(q+seedv(p_seed)),(b+.5)/4.,p_ordered)-.5;float k=p_levels-1.;outColor=vec4(clamp(floor(inC_in(uv).rgb*k+.5+t*p_amount)/k,0.,1.),1.);
 ```
 
 ## Surface
@@ -3435,11 +3865,210 @@ g/=max(1.,length(g));
 outColor=vec4(g*.5+.5,0.,1.);
 ```
 
+### Pitting — `pitting`
+
+Subtract randomized small depressions from height.
+
+Makes: grey · hash `b3d3674e`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Height) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `density` (Density) | number | 0 – 1 (step 0.01) | `0.6` |
+| `depth` (Depth) | number | 0 – 1 (step 0.01) | `0.3` |
+| `width` (Width) | number | 0.005 – 0.49 (step 0.005) | `0.12` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec2 q=uv*p_scale;float pit=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 k=floor(q)+vec2(float(x),float(y));vec2 h=mod(k,p_scale)+seedv(p_seed);float d=length(q-k-hash22(h));if(hash12(h+8.)<p_density)pit=max(pit,1.-smoothstep(0.,p_width,d));}float v=inG_in(uv)-p_depth*pit;
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Paint peeling — `paintPeeling`
+
+Threshold a distorted noise field, with optional damage mask.
+
+Makes: grey · hash `7f2f8564`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `damage` (Damage mask) | grey | 1, 1, 1 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec2 d=vec2(gradNoise(uv*p_scale,p_scale,p_seed),gradNoise(uv*p_scale,p_scale,p_seed+1.))-.5;float f=fbm(uv+d/p_scale,p_scale,4.,.6,0.,p_seed+3.);float v=smoothstep(1.-p_amount-.04,1.-p_amount+.04,f)*inG_damage(uv);
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Rust spread (sampled) — `rustSpread`
+
+Bounded expansion of a corrosion mask with noisy edges.
+
+Makes: grey · hash `c0ff2331`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Mask) | grey | 0, 0, 0 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+float v=inG_in(uv);float rad=p_radius*mix(1.,fbm(uv,p_scale,3.,.5,0.,p_seed),p_amount);for(int r=1;r<=4;r++)for(int a=0;a<12;a++){float t=float(a)*PI/6.;v=max(v,inG_in(uv+vec2(cos(t),sin(t))*rad*float(r)/4.)*(1.-.1*float(r)));}
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Water stains — `waterStains`
+
+Noisy rings and mineral residue around cell-shaped stains.
+
+Makes: grey · hash `b2fe3c0b`
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `scale` (Scale) | int | 1 – 64 | `8` |
+| `width` (Width) | number | 0.005 – 0.49 (step 0.005) | `0.12` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+| `seed` (Seed) | seed | any whole number | `0` |
+
+```glsl
+vec3 f=voronoi(uv,p_scale,1.,p_seed);float d=f.x+(fbm(uv,p_scale*2.,3.,.5,0.,p_seed+1.)-.5)*p_amount*.3;float v=1.-smoothstep(p_width*.25,p_width*.25+.035,abs(d-.35));
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Impact damage — `impactDamage`
+
+Radial dent and raised rim stamped into a height field.
+
+Makes: grey · hash `bd4779b5`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Height) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `x` (Center X) | number | 0 – 1 (step 0.01) | `0.5` |
+| `y` (Center Y) | number | 0 – 1 (step 0.01) | `0.5` |
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+| `depth` (Depth) | number | 0 – 1 (step 0.01) | `0.3` |
+| `rim` (Rim height) | number | 0 – 1 (step 0.01) | `0.15` |
+
+```glsl
+float d=length(fract(uv-vec2(p_x,p_y)+.5)-.5)/p_radius;float dent=1.-smoothstep(0.,.85,d);float rim=1.-smoothstep(.0,.2,abs(d-.85));float v=inG_in(uv)-p_depth*dent+p_rim*rim;
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Normal to curvature — `normalToCurvature`
+
+Estimate curvature from changes of tangent normal components.
+
+Makes: grey · hash `d6701b37`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Normal) | color | 0.5, 0.5, 1 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+| `strength` (Strength) | number | 0 – 8 (step 0.01) | `1` |
+
+```glsl
+vec2 d=vec2(p_radius,0.);float dx=inC_in(uv+d).r-inC_in(uv-d).r;d=d.yx;float dy=inC_in(uv+d).g-inC_in(uv-d).g;float v=.5+(dx+dy)*p_strength*.5;
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Normal format converter — `normalFormatConverter`
+
+Flip the green channel between DirectX and OpenGL conventions.
+
+Makes: color · hash `4094ed6e`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Normal) | color | 0.5, 0.5, 1 |
+
+```glsl
+vec3 c=inC_in(uv).rgb;outColor=vec4(c.r,1.-c.g,c.b,1.);
+```
+
+### Bent normal (sampled) — `bentNormal`
+
+Approximate unoccluded direction from surrounding heights.
+
+Makes: color · hash `05971ecc`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Height) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+| `amount` (Amount) | number | 0 – 1 (step 0.01) | `0.5` |
+
+```glsl
+float h=inG_in(uv);vec3 s=vec3(0.,0.,1.);for(int a=0;a<16;a++){float t=float(a)*PI/8.;vec2 d=vec2(cos(t),sin(t));float rise=max(0.,inG_in(uv+d*p_radius)-h);s.xy-=d*rise*p_amount;}outColor=vec4(normalize(s)*.5+.5,1.);
+```
+
+### Directional occlusion — `directionalOcclusion`
+
+Sample horizon height along a chosen direction.
+
+Makes: grey · hash `799c6a20`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Height) | grey | 0.5, 0.5, 0.5 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `radius` (Radius) | number | 0.001 – 0.15 (step 0.001) | `0.02` |
+| `angle` (Angle) | number | -180 – 180 (step 1) | `0` |
+| `strength` (Strength) | number | 0 – 12 (step 0.01) | `2` |
+
+```glsl
+float a=p_angle*PI/180.;vec2 d=vec2(cos(a),sin(a));float h=inG_in(uv),o=0.;for(int k=1;k<=24;k++){float t=float(k)/24.;o=max(o,max(0.,inG_in(uv+d*p_radius*t)-h)/(t+.1));}float v=1.-o*p_strength;
+outColor=vec4(vec3(clamp(v,0.,1.)),1.);
+```
+
+### Normal rotation — `normalRotation`
+
+Rotate texture coordinates and tangent normal vectors together.
+
+Makes: color · hash `9b3e8550`
+
+| Input | Reads as | Unlinked |
+|---|---|---|
+| `in` (Normal) | color | 0.5, 0.5, 1 |
+
+| Setting | Kind | Range | Default |
+|---|---|---|---|
+| `angle` (Angle) | number | -180 – 180 (step 1) | `0` |
+
+```glsl
+float a=p_angle*PI/180.;mat2 r=mat2(cos(a),sin(a),-sin(a),cos(a));vec3 n=inC_in(transpose(r)*(uv-.5)+.5).rgb*2.-1.;n.xy=r*n.xy;outColor=vec4(normalize(n+vec3(0.,0.,1e-6))*.5+.5,1.);
+```
+
 ## Materialize
 
-### Photo to colour — `matColor`
+### Photo to color — `matColor`
 
-The photo’s colour with the broad light and shadow taken out, so the material isn’t lit twice.
+The photo’s color with the broad light and shadow taken out, so the material isn’t lit twice.
 
 Makes: color · hash `12bb2e17`
 
@@ -3597,7 +4226,7 @@ outColor = vec4(vec3(clamp(1. - max(s - h, 0.) * p_strength * 4., 0., 1.)), 1.);
 
 ### Photo to metal — `matMetal`
 
-White where the photo is close to the metal’s colour: pick the colour of the bare metal in it.
+White where the photo is close to the metal’s color: pick the color of the bare metal in it.
 
 Makes: grey · hash `f46d24f8`
 
@@ -3607,7 +4236,7 @@ Makes: grey · hash `f46d24f8`
 
 | Setting | Kind | Range | Default |
 |---|---|---|---|
-| `color` (Metal colour) | color |  | `#d6dade` |
+| `color` (Metal color) | color |  | `#d6dade` |
 | `range` (Range) | number | 0 – 1 | `0.03` |
 | `softness` (Softness) | number | 0 – 1 | `0.04` |
 | `amount` (Amount) | number | 0 – 1 | `1` |
@@ -3619,15 +4248,15 @@ outColor = vec4(vec3((1. - smoothstep(p_range, p_range + p_softness + 0.001, d))
 
 ## Output
 
-### Colour — `outColor`
+### Color — `outColor`
 
-The material’s colour.
+The material’s color.
 
 Makes: nothing (output node: the material's `color` map) · hash `9c2e4524`
 
 | Input | Reads as | Unlinked |
 |---|---|---|
-| `in` (Colour) | color | 0.7, 0.7, 0.7 |
+| `in` (Color) | color | 0.7, 0.7, 0.7 |
 
 ```glsl
 outColor = vec4(inC_in(uv).rgb, 1.);
@@ -3705,7 +4334,7 @@ float v = inG_in(uv); outColor = vec4(vec3(v), 1.);
 
 ### Glow — `outGlow`
 
-Where it glows, and in what colour (black: no glow).
+Where it glows, and in what color (black: no glow).
 
 Makes: nothing (output node: the material's `glow` map) · hash `22489aeb`
 
@@ -3731,15 +4360,15 @@ Makes: nothing (output node: the material's `opacity` map) · hash `ea010fb3`
 float v = inG_in(uv); outColor = vec4(vec3(v), 1.);
 ```
 
-### Wear colour — `outWearColor`
+### Wear color — `outWearColor`
 
-The wear layer’s colour (bare metal under paint, dust): shown on edges, in creases or on top, as the material’s Wear settings say.
+The wear layer’s color (bare metal under paint, dust): shown on edges, in creases or on top, as the material’s Wear settings say.
 
 Makes: nothing (output node: the material's `wearColor` map) · hash `3491259d`
 
 | Input | Reads as | Unlinked |
 |---|---|---|
-| `in` (Wear colour) | color | 0.6, 0.6, 0.6 |
+| `in` (Wear color) | color | 0.6, 0.6, 0.6 |
 
 ```glsl
 outColor = vec4(inC_in(uv).rgb, 1.);

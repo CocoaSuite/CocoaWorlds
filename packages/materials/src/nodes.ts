@@ -8,6 +8,8 @@
  * and the body sets `outColor`.
  */
 
+import { EXPANDED_NODES } from './expanded-nodes';
+
 export type L = { en: string; ru: string };
 export type RampStop = { at: number; color: string };
 export type ParamValue = number | string | boolean | RampStop[];
@@ -205,11 +207,11 @@ outColor = vec4(vec3(h), 1.);`,
     type: 'shape',
     group: 'make',
     label: l('Shape', 'Фигура'),
-    hint: l('A circle, square, polygon or star, repeated to tile.', 'Круг, квадрат, многоугольник или звезда, повторённые плиткой.'),
-    inputs: [],
+    hint: l('A circle, square, polygon, star, capsule, rounded rectangle, ring, cross or custom mask.', 'Круг, квадрат, многоугольник, звезда, капсула, скруглённый прямоугольник, кольцо, крест или своя маска.'),
+    inputs: [IN_GREY('custom', l('Custom mask', 'Своя маска'))],
     output: 'grey',
     params: [
-      { id: 'kind', label: l('Kind', 'Вид'), kind: 'choice', options: [opt('circle', 'Circle', 'Круг'), opt('square', 'Square', 'Квадрат'), opt('polygon', 'Polygon', 'Многоугольник'), opt('star', 'Star', 'Звезда')], default: 'circle' },
+      { id: 'kind', label: l('Kind', 'Вид'), kind: 'choice', options: [opt('circle', 'Circle', 'Круг'), opt('square', 'Square', 'Квадрат'), opt('polygon', 'Polygon', 'Многоугольник'), opt('star', 'Star', 'Звезда'), opt('capsule', 'Capsule', 'Капсула'), opt('rounded', 'Rounded rectangle', 'Скруглённый прямоугольник'), opt('ring', 'Ring', 'Кольцо'), opt('cross', 'Cross', 'Крест'), opt('custom', 'Custom mask', 'Своя маска')], default: 'circle' },
       { id: 'sides', label: l('Sides', 'Сторон'), kind: 'int', min: 3, max: 12, default: 6 },
       { id: 'size', label: l('Size', 'Размер'), kind: 'number', min: 0, max: 1.5, default: 0.7 },
       { id: 'softness', label: l('Softness', 'Мягкость'), kind: 'number', min: 0, max: 1, default: 0.05 },
@@ -222,11 +224,16 @@ float a0 = radians(p_angle); p = mat2(cos(a0), -sin(a0), sin(a0), cos(a0)) * p;
 float d;
 if (p_kind < 0.5) d = length(p) * 2.;
 else if (p_kind < 1.5) d = max(abs(p.x), abs(p.y)) * 2.;
-else {
+else if (p_kind < 3.5) {
   float a = atan(p.x, -p.y) + PI; float r = 2. * PI / p_sides;
   d = cos(floor(0.5 + a / r) * r - a) * length(p) * 2.;
   if (p_kind > 2.5) { float k = abs(fract(a / r) - 0.5) * 2.; d *= mix(1.6, 0.8, k); }
 }
+else if (p_kind < 4.5) d = length(vec2(p.x, max(abs(p.y)-p_size*.22,0.)))*3.2;
+else if (p_kind < 5.5) { vec2 q=abs(p)*2.-vec2(p_size*.8,p_size*.55); d=length(max(q,0.))+min(max(q.x,q.y),0.)+p_size*.8; }
+else if (p_kind < 6.5) d=abs(length(p)*2.-p_size*.72)*3.4;
+else if (p_kind < 7.5) d=min(max(abs(p.x)*2.,abs(p.y)*5.),max(abs(p.x)*5.,abs(p.y)*2.));
+else { vec2 q=p/max(p_size,.0001)+.5; float v=all(greaterThanEqual(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))?inG_custom(q):0.;outColor=vec4(vec3(v),1.);return; }
 float s = max(p_softness * 0.5, 0.002);
 outColor = vec4(vec3(1. - smoothstep(p_size - s, p_size + s, d)), 1.);`,
   },
@@ -818,6 +825,12 @@ outColor = vec4(vec3(smoothstep(p_threshold, p_threshold + 0.05, e)), 1.);`,
           opt('max', 'Lighter', 'Светлее'),
           opt('min', 'Darker', 'Темнее'),
           opt('difference', 'Difference', 'Разница'),
+          opt('hardLight', 'Hard light', 'Жёсткий свет'),
+          opt('softLight', 'Soft light', 'Мягкий свет'),
+          opt('dodge', 'Color dodge', 'Осветление основы'),
+          opt('burn', 'Color burn', 'Затемнение основы'),
+          opt('exclusion', 'Exclusion', 'Исключение'),
+          opt('linearLight', 'Linear light', 'Линейный свет'),
         ],
         default: 'mix',
       },
@@ -834,7 +847,12 @@ int m = int(p_mode + 0.5);
 if (m == 0) r = a; else if (m == 1) r = a + b; else if (m == 2) r = b - a; else if (m == 3) r = a * b;
 else if (m == 4) r = 1. - (1. - a) * (1. - b);
 else if (m == 5) r = mix(2. * a * b, 1. - 2. * (1. - a) * (1. - b), step(0.5, b));
-else if (m == 6) r = max(a, b); else if (m == 7) r = min(a, b); else r = abs(a - b);
+else if (m == 6) r = max(a, b); else if (m == 7) r = min(a, b); else if (m == 8) r = abs(a - b);
+else if (m == 9) r = mix(2.*a*b,1.-2.*(1.-a)*(1.-b),step(.5,a));
+else if (m == 10) { vec3 d=mix(((16.*b-12.)*b+4.)*b,sqrt(max(b,0.)),step(.25,b));r=mix(b-(1.-2.*a)*b*(1.-b),b+(2.*a-1.)*(d-b),step(.5,a)); }
+else if (m == 11) r = mix(min(vec3(1.),b/max(1.-a,vec3(1e-5))),vec3(0.),step(b,vec3(0.)));
+else if (m == 12) r = mix(1.-min(vec3(1.),(1.-b)/max(a,vec3(1e-5))),vec3(1.),step(vec3(1.),b));
+else if (m == 13) r = a+b-2.*a*b; else r = b+2.*a-1.;
 outColor = vec4(clamp(mix(b, r, inG_mask(uv) * p_opacity * al), 0., 1.), 1.);`,
   },
   {
@@ -1373,14 +1391,16 @@ outColor = vec4(vec3(clamp(dot(n, L), 0., 1.)), 1.);`,
         id: 'op',
         label: l('Sum', 'Действие'),
         kind: 'choice',
-        options: [opt('add', 'A + B', 'А + Б'), opt('sub', 'A − B', 'А − Б'), opt('mul', 'A × B', 'А × Б'), opt('div', 'A ÷ B', 'А ÷ Б'), opt('min', 'Smaller', 'Меньшее'), opt('max', 'Larger', 'Большее'), opt('pow', 'A to the power B', 'А в степени Б'), opt('diff', 'Difference', 'Разница'), opt('avg', 'Average', 'Среднее')],
+        options: [opt('add', 'A + B', 'А + Б'), opt('sub', 'A − B', 'А − Б'), opt('mul', 'A × B', 'А × Б'), opt('div', 'A ÷ B', 'А ÷ Б'), opt('min', 'Smaller', 'Меньшее'), opt('max', 'Larger', 'Большее'), opt('pow', 'A to the power B', 'А в степени Б'), opt('diff', 'Difference', 'Разница'), opt('avg', 'Average', 'Среднее'), opt('mod', 'Modulo', 'Остаток'), opt('sin', 'Sine (cycles)', 'Синус (циклы)'), opt('cos', 'Cosine (cycles)', 'Косинус (циклы)'), opt('log', 'Logarithmic remap', 'Логарифмическое преобразование'), opt('sqrt', 'Square root', 'Квадратный корень'), opt('lt', 'A < B', 'А < Б'), opt('gt', 'A > B', 'А > Б'), opt('eq', 'Approximately equal', 'Приблизительно равно')],
         default: 'mul',
       },
       { id: 'value', label: l('B (when not linked)', 'Б (без связи)'), kind: 'number', min: -1, max: 4, default: 1 },
     ],
     glsl: `float a = inG_a(uv); float b = h_b > 0.5 ? inG_b(uv) : p_value; int m = int(p_op + 0.5); float r;
 if (m == 0) r = a + b; else if (m == 1) r = a - b; else if (m == 2) r = a * b; else if (m == 3) r = a / max(abs(b), 1e-4) * sign(b + 1e-9);
-else if (m == 4) r = min(a, b); else if (m == 5) r = max(a, b); else if (m == 6) r = pow(max(a, 0.), b); else if (m == 7) r = abs(a - b); else r = (a + b) * 0.5;
+else if (m == 4) r = min(a, b); else if (m == 5) r = max(a, b); else if (m == 6) r = pow(max(a, 0.), b); else if (m == 7) r = abs(a - b); else if (m == 8) r = (a + b) * 0.5;
+else if (m == 9) r = abs(b)<1e-5?0.:mod(a,abs(b)); else if (m == 10) r = .5+.5*sin(a*2.*PI); else if (m == 11) r = .5+.5*cos(a*2.*PI);
+else if (m == 12) r = log(1.+max(a,0.)*9.)/log(10.); else if (m == 13) r = sqrt(max(a,0.)); else if (m == 14) r = a<b?1.:0.; else if (m == 15) r = a>b?1.:0.; else r = abs(a-b)<.001?1.:0.;
 outColor = vec4(vec3(clamp(r, 0., 1.)), 1.);`,
   },
   {
@@ -3829,6 +3849,8 @@ outColor = vec4(vec3((1. - smoothstep(p_range, p_range + p_softness + 0.001, d))
     ],
     "glsl": "vec2 q=vec2(uv.x+p_x*uv.y,uv.y+p_y*uv.x);\noutColor=vec4(inC_in(fract(q)).rgb,1.);"
   },
+
+  ...EXPANDED_NODES,
 
   // ── Outputs ──
   output('outColor', 'color', 'color', 'Color', 'Цвет', 'The material’s color.', 'Цвет материала.', [0.7, 0.7, 0.7]),
