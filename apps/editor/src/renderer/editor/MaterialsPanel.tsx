@@ -18,6 +18,7 @@ import { projectMaterial, releaseMaterial, tickMaterials } from '../viewport/pro
 import type { FaceRef } from '../viewport/world-render';
 import { MaterialSwatch } from './MaterialSwatch';
 import { GraphWorkspace } from './MaterialGraph';
+import { previewCube } from './preview-cube';
 import { bakeLater, createGraphMaterial, useGraphs } from '../materials/graphs';
 import { bakeImported, importCocoaMats } from '../materials/export';
 import { ImagesDialog, exportItems } from './MaterialExport';
@@ -697,9 +698,10 @@ function MaterialProps({
 
 /** Texture repeats on the preview shapes, so a material looks the size it will in the level (128-unit shapes). */
 export function previewGeometry(shape: Exclude<Shape, 'model'>, tiles = 1): THREE.BufferGeometry {
-  const g = shape === 'sphere' ? new THREE.SphereGeometry(72, 64, 32) : shape === 'cube' ? new THREE.BoxGeometry(128, 128, 128) : new THREE.PlaneGeometry(192, 128);
+  if (shape === 'cube') return previewCube(tiles);
+  const g = shape === 'sphere' ? new THREE.SphereGeometry(72, 64, 32) : new THREE.PlaneGeometry(192, 128);
   // Face coordinates: one dev tile (256 texels) is 64 units.
-  const [su, sv] = shape === 'sphere' ? [(2 * Math.PI * 72) / 64, (Math.PI * 72) / 64] : shape === 'cube' ? [2, 2] : [3, 2];
+  const [su, sv] = shape === 'sphere' ? [(2 * Math.PI * 72) / 64, (Math.PI * 72) / 64] : [3, 2];
   const uv = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su * tiles, (1 - uv.getY(i)) * sv * tiles);
   uv.needsUpdate = true;
