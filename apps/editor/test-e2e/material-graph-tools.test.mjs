@@ -179,3 +179,94 @@ test('material graph: box select, sections, kept preview', async () => {
     await quit(app);
   }
 });
+
+test('material graph: independent bottom previews, tiling, zoom and collapse', async () => {
+  const { userData, projectsDir } = await tempDirs();
+  const { app, page } = await launch(userData, projectsDir);
+  try {
+    await newProject(page, 'Preview dock');
+    await page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab', { name: 'Materials' }).click();
+    await page.getByRole('region', { name: 'Materials', exact: true }).getByRole('button', { name: '+ Graph material' }).click();
+    await page.getByTestId('material-graph').waitFor();
+    await until(() => page.getByTestId('bake-status').textContent(), 'Baked', 30000);
+    const dock = page.getByTestId('preview-dock');
+    const toggle = page.getByTestId('preview-dock-toggle');
+    const flat = page.getByTestId('flat-viewport');
+    const graph = page.getByTestId('material-graph');
+    await dock.getByTestId('material-preview').waitFor();
+    await dock.getByTestId('node-preview').waitFor();
+    const originalHeight = (await graph.boundingBox()).height;
+    const original3dZoom = await dock.getByTestId('material-preview-zoom').textContent();
+    // Find the graph regardless of the project's slug normalization.
+    const projectDirs = await fs.readdir(projectsDir, { withFileTypes: true });
+    const projectDir = projectDirs.find(n => n.isDirectory());
+    assert.ok(projectDir, 'project directory exists');
+    const materialDir = path.join(projectsDir, projectDir.name, 'materials');
+    const graphPath = path.join(materialDir, 'graph_material.cwmat');
+    const before = await fs.readFile(graphPath, 'utf8');
+    await dock.getByLabel('2D tiling', { exact: true }).selectOption('3');
+    assert.equal(await flat.getAttribute('data-tiling'), '3');
+    await dock.getByLabel('Tile boundaries').click();
+    assert.equal(await dock.getByLabel('Tile boundaries').getAttribute('aria-pressed'), 'true');
+    const flatToolbar = dock.locator('.cm-flat-toolbar');
+    await flatToolbar.getByRole('button', { name: 'Closer', exact: true }).click();
+    assert.equal(await flat.getAttribute('data-zoom'), '125');
+    assert.equal(await dock.getByTestId('material-preview-zoom').textContent(), original3dZoom);
+    await dock.locator('.cw-mats-preview-tools').getByRole('button', { name: 'Closer', exact: true }).click();
+    assert.notEqual(await dock.getByTestId('material-preview-zoom').textContent(), original3dZoom);
+    assert.equal(await flat.getAttribute('data-zoom'), '125');
+    await toggle.click();
+    await until(() => dock.count(), 0, 4000);
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.ok((await graph.boundingBox()).height > originalHeight, 'graph takes the freed dock height');
+    await toggle.click();
+    await dock.getByTestId('material-preview').waitFor();
+    assert.equal(await flat.getAttribute('data-tiling'), '3');
+    assert.equal(await flat.getAttribute('data-zoom'), '125');
+    await flatToolbar.getByRole('button', { name: 'Fit 2D view' }).click();
+    assert.equal(await flat.getAttribute('data-zoom'), '100');
+    await dock.getByLabel('2D tiling', { exact: true }).selectOption('infinite');
+    assert.equal(await flat.getAttribute('data-tiling'), 'infinite');
+    assert.equal(await fs.readFile(graphPath, 'utf8'), before, 'preview settings do not edit graph data');
+    await shot(page, 'gt05-preview-dock');
+  } finally {
+    await quit(app);
+  }
+});
+
+test('touch material graph: duplicate action and preview pinch', async () => {
+  const { userData, projectsDir } = await tempDirs();
+  const { app, page } = await launch(userData, projectsDir);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    await newProject(page, 'Touch materials');
+    await page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab', { name: 'Materials' }).click();
+    await page.getByRole('region', { name: 'Materials', exact: true }).getByRole('button', { name: '+ Graph material' }).click();
+    const flow = page.getByTestId('material-graph');
+    await flow.waitFor();
+    await until(() => page.getByTestId('bake-status').textContent(), 'Baked', 30000);
+    await flow.locator('.react-flow__controls-fitview').click();
+    const noise = flow.locator('.react-flow__node:has(.cm-node[data-node-type="noise"])');
+    const before = await noise.count();
+    await noise.first().locator('.cm-node-h').click();
+    const duplicate = flow.locator('.cm-float-duplicate');
+    await duplicate.waitFor();
+    await duplicate.click();
+    await until(() => noise.count(), before + 1, 4000);
+    const flat = page.getByTestId('flat-viewport');
+    await flat.waitFor();
+    const b = await flat.boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    const zoom = Number(await flat.getAttribute('data-zoom'));
+    const points = d => [{ x: x-d, y, id: 1 }, { x: x+d, y, id: 2 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(12) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(24) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await until(async () => Number(await flat.getAttribute('data-zoom')) > zoom, true, 4000);
+    await shot(page, 'gt06-touch');
+  } finally {
+    await cdp.detach().catch(() => {});
+    await quit(app);
+  }
+});

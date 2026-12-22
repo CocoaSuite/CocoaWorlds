@@ -741,7 +741,8 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
   };
   const [showLib, setShowLib] = useState(() => {
     try {
-      return localStorage.getItem('cw-cm-library') !== 'hidden';
+      const saved = localStorage.getItem('cw-cm-library');
+      return saved === null ? !(window.cocoa.platform === 'web' && matchMedia('(max-width: 700px) and (orientation: portrait)').matches) : saved !== 'hidden';
     } catch {
       return true;
     }
@@ -753,6 +754,18 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
     } catch {
       /* ignore */
     }
+  };
+
+  /** Duplicate picked nodes without replacing the user's clipboard. One undo step, including internal wires. */
+  const duplicatePicked = () => {
+    const g = graphRef.current;
+    const keep = nodeClipboard;
+    if (!copyNodes(g, selRef.current)) return;
+    const result = pasteNodes(g, null);
+    nodeClipboard = keep;
+    if (!result) return;
+    setGraph(path, result.graph, 'Duplicate nodes');
+    onSelect(result.ids);
   };
 
   /** Ctrl+C, X, V, D on the picked nodes (wires between them come along). */
@@ -771,16 +784,17 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
       }
       return true;
     }
-    const keep = nodeClipboard;
-    if (k === 'd' && !copyNodes(g, picked)) return true;
+    if (k === 'd') {
+      duplicatePicked();
+      return true;
+    }
     // Pasted where the mouse is (when it is over the graph); duplicates a step off the originals.
     const box = host.current!.getBoundingClientRect();
     const p = pointer.current;
     const inside = p.x >= box.left && p.x <= box.right && p.y >= box.top && p.y <= box.bottom;
-    const r = pasteNodes(g, k === 'v' && inside ? rf.screenToFlowPosition(p) : null);
-    if (k === 'd') nodeClipboard = keep;
+    const r = pasteNodes(g, inside ? rf.screenToFlowPosition(p) : null);
     if (!r) return true;
-    setGraph(path, r.graph, k === 'd' ? 'Duplicate nodes' : 'Paste nodes');
+    setGraph(path, r.graph, 'Paste nodes');
     onSelect(r.ids);
     return true;
   };
@@ -896,6 +910,17 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
   // ── Touch: one finger pans; a double tap held and dragged on empty graph draws a box that picks nodes ──
   const coarse = useMemo(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, []);
   const lastTap = useRef<{ x: number; y: number; at: number } | null>(null);
+  const fingers = useRef(new Set<number>());
+  const tapStart = useRef<{ x: number; y: number; at: number; id: number } | null>(null);
+  const boxPointer = useRef<number | null>(null);
+  const pinchActive = useRef(false);
+  const cancelTouchBox = () => {
+    boxRef.current = null;
+    boxPointer.current = null;
+    lastTap.current = null;
+    tapStart.current = null;
+    setBox(null);
+  };
   /** When a box was last finished (the click that follows must not clear what it picked). */
   const justBoxed = useRef(0);
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -908,14 +933,19 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
     const start = (e: TouchEvent) => {
       const t0 = e.touches[0];
       const last = lastTap.current;
-      if (e.touches.length !== 1 || !t0 || !last || !(e.target as HTMLElement).closest('.react-flow__pane')) return;
-      if (performance.now() - last.at < 320 && Math.hypot(t0.clientX - last.x, t0.clientY - last.y) < 30) {
+      if (e.touches.length > 1) {
+        cancelTouchBox();
+        return;
+      }
+      if (!t0 || !(e.target as HTMLElement).closest('.react-flow__pane')) return;
+      if (boxRef.current || (last && performance.now() - last.at < 420 && Math.hypot(t0.clientX - last.x, t0.clientY - last.y) < 38)) {
         e.stopPropagation();
         e.preventDefault();
       }
     };
     // (Nor its moves, while the box is drawn.)
     const move = (e: TouchEvent) => {
+      if (e.touches.length > 1) { cancelTouchBox(); return; }
       if (!boxRef.current) return;
       e.stopPropagation();
       e.preventDefault();
@@ -928,31 +958,57 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
     };
   }, []);
   const touchDown = (e: React.PointerEvent) => {
-    if (e.pointerType !== 'touch' || !(e.target as HTMLElement).closest('.react-flow__pane')) return;
+    if (e.pointerType !== 'touch') return;
+    fingers.current.add(e.pointerId);
+    if (fingers.current.size > 1) {
+      pinchActive.current = true;
+      cancelTouchBox();
+      cancelPress();
+      return;
+    }
+    if (!(e.target as HTMLElement).closest('.react-flow__pane')) { lastTap.current = null; return; }
+    tapStart.current = { x: e.clientX, y: e.clientY, at: performance.now(), id: e.pointerId };
     const last = lastTap.current;
-    if (last && performance.now() - last.at < 320 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30) {
+    if (last && performance.now() - last.at < 420 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 38) {
       lastTap.current = null;
       cancelPress();
       const b = host.current!.getBoundingClientRect();
       const first = { x0: e.clientX - b.left, y0: e.clientY - b.top, x1: e.clientX - b.left, y1: e.clientY - b.top };
       boxRef.current = first;
+      boxPointer.current = e.pointerId;
+      tapStart.current = null;
       setBox(first);
       e.stopPropagation();
       (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     }
   };
   const touchMove = (e: React.PointerEvent) => {
-    if (!boxRef.current) return;
+    const t0 = tapStart.current;
+    if (t0 && Math.hypot(e.clientX - t0.x, e.clientY - t0.y) > 10) tapStart.current = null;
+    if (!boxRef.current || boxPointer.current !== e.pointerId) return;
     e.stopPropagation();
     const b = host.current!.getBoundingClientRect();
-    setBox((x) => (x ? { ...x, x1: e.clientX - b.left, y1: e.clientY - b.top } : x));
+    const next = { ...boxRef.current, x1: e.clientX - b.left, y1: e.clientY - b.top };
+    boxRef.current = next;
+    setBox(next);
   };
   const touchUp = (e: React.PointerEvent) => {
-    const bx = boxRef.current;
-    if (!bx) {
-      if (e.pointerType === 'touch' && (e.target as HTMLElement).closest('.react-flow__pane')) lastTap.current = { x: e.clientX, y: e.clientY, at: performance.now() };
+    if (e.pointerType !== 'touch') return;
+    fingers.current.delete(e.pointerId);
+    if (pinchActive.current) {
+      if (!fingers.current.size) pinchActive.current = false;
+      cancelTouchBox();
       return;
     }
+    const bx = boxPointer.current === e.pointerId ? boxRef.current : null;
+    if (!bx) {
+      const first = tapStart.current;
+      tapStart.current = null;
+      lastTap.current = first && first.id === e.pointerId && performance.now() - first.at < 300 && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 10
+        ? { x: e.clientX, y: e.clientY, at: performance.now() } : null;
+      return;
+    }
+    boxPointer.current = null;
     boxRef.current = null;
     setBox(null);
     e.stopPropagation();
@@ -1002,7 +1058,7 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
 
   const openMenu = (clientX: number, clientY: number) => {
     const box = host.current!.getBoundingClientRect();
-    setMenu({ x: Math.min(clientX - box.left, box.width - 250), y: Math.min(clientY - box.top, box.height - 340), flow: rf.screenToFlowPosition({ x: clientX, y: clientY }) });
+    setMenu({ x: Math.max(4, Math.min(clientX - box.left, box.width - 250)), y: Math.max(4, Math.min(clientY - box.top, box.height - 340)), flow: rf.screenToFlowPosition({ x: clientX, y: clientY }) });
   };
 
   return (
@@ -1024,9 +1080,11 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
       }}
       onPointerMoveCapture={touchMove}
       onPointerUp={cancelPress}
-      onPointerCancel={() => {
+      onPointerCancel={(e) => {
+        fingers.current.delete(e.pointerId);
+        if (!fingers.current.size) pinchActive.current = false;
         cancelPress();
-        setBox(null);
+        cancelTouchBox();
       }}
       // (Keys go to the graph once it has been clicked, even on the empty background.)
       onPointerDown={() => {
@@ -1035,10 +1093,10 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
       onPointerDownCapture={(e) => {
         if (e.button === 2) rightDown.current = { x: e.clientX, y: e.clientY };
         touchDown(e);
-        if (!boxRef.current && e.pointerType === 'touch' && (e.target as HTMLElement).closest('.react-flow__pane')) {
+        if (!boxRef.current && !pinchActive.current && e.pointerType === 'touch' && (e.target as HTMLElement).closest('.react-flow__pane')) {
           cancelPress();
           const x = e.clientX, y = e.clientY;
-          press.current = { x, y, timer: setTimeout(() => ((press.current = null), openMenu(x, y)), 500) };
+          press.current = { x, y, timer: setTimeout(() => { press.current = null; tapStart.current = null; lastTap.current = null; openMenu(x, y); }, 500) };
         }
         if (e.button === 0 && (e.ctrlKey || e.metaKey)) {
           const id = (e.target as HTMLElement).closest<HTMLElement>('.react-flow__handle.source')?.dataset.nodeid;
@@ -1093,7 +1151,10 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
-        connectionRadius={30}
+        connectionRadius={coarse ? 44 : 30}
+        connectOnClick={true}
+        zoomOnPinch={true}
+        nodeDragThreshold={coarse ? 8 : 1}
         onEdgeClick={(e, edge) => {
           const [to, input] = edge.id.split(':') as [string, string];
           // Alt+click unplugs a wire.
@@ -1124,6 +1185,7 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
         // (The menu opens when the right button comes up still: see onPointerUpCapture.)
         onPaneContextMenu={(e) => e.preventDefault()}
         onPaneClick={() => {
+          if (pinchActive.current) return;
           if (performance.now() - justBoxed.current < 400) return;
           setMenu(null);
           onSelect([]);
@@ -1159,6 +1221,13 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
         <Button size="sm" variant={rewiring ? 'primary' : undefined} aria-pressed={!!rewiring} onClick={() => setRewiring((r) => (r ? null : { from: null }))}>
           {rewiring ? (rewiring.from ? t('cm.rewireTo') : t('cm.rewireFrom')) : t('cm.rewire')}
         </Button>
+        {coarse && <Button size="sm" disabled={!sel.length} onClick={() => void rf.fitView({ nodes: sel.map(id => ({ id })), padding: .2, maxZoom: 1.5, duration: 180 })}>{say({ en: 'Fit selection', ru: 'К выделению' })}</Button>}
+        {coarse && edgeSel.size > 0 && <Button size="sm" onClick={() => {
+          let g = graphRef.current;
+          for (const id of edgeSel) { const [to, input] = id.split(':') as [string, string]; g = disconnect(g, to, input); }
+          setGraph(path, g, 'Unplug wires');
+          setEdgeSel(new Set());
+        }}>{say({ en: 'Disconnect', ru: 'Отсоединить' })}</Button>}
         <Button size="sm" disabled={!sel.length} onClick={deletePicked}>
           {t('cm.delete')}
         </Button>
@@ -1173,10 +1242,14 @@ function Flow({ path, graph, sel, onSelect, wideLibrary }: { path: string; graph
       )}
       {box && <div className="cm-touch-box" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
       {coarse && sel.length > 0 && (
-        <button type="button" className="cm-float-delete" onClick={deletePicked}>
-          {t('cm.delete')}
-          {sel.length > 1 ? ` (${sel.length})` : ''}
-        </button>
+        <div className="cm-float-actions">
+          {graph.nodes.some(n => sel.includes(n.id)) && <button type="button" className="cm-float-duplicate" onClick={duplicatePicked}>
+            {t('mat.duplicate')}{sel.length > 1 ? ' (' + sel.length + ')' : ''}
+          </button>}
+          <button type="button" className="cm-float-delete" onClick={deletePicked}>
+            {t('cm.delete')}{sel.length > 1 ? ' (' + sel.length + ')' : ''}
+          </button>
+        </div>
       )}
       {menu && <AddMenu at={menu} onPick={(type) => add(type, menu.flow)} onClose={() => setMenu(null)} />}
     </div>
@@ -1270,10 +1343,12 @@ function NodeProps({ path, graph, node, onSelect }: { path: string; graph: MatGr
   const textures = useEditor((s) => s.assets.textures).map((x) => ({ path: x.path, name: x.name }));
   const { errors } = useContext(GraphCtx);
   const change = (key: string, v: ParamValue, gesture?: string) => {
-    const next = setParam(graph, node.id, key, v);
+    const current = useGraphs.getState().graphs[path] ?? graph;
+    if (!current.nodes.some(n => n.id === node.id)) return;
+    const next = setParam(current, node.id, key, v);
     const label = `${def.label.en}: ${def.params.find((p) => p.id === key)?.label.en ?? key}`;
     if (gesture) setGraphLive(path, next, label, `${node.id}:${gesture}`);
-    else setGraph(path, next, label);
+    else { endGraphGesture(); setGraph(path, next, label); }
   };
   return (
     <div className="cw-screens-props" key={node.id} aria-label={t('cm.nodeSettings')}>
@@ -1496,22 +1571,174 @@ function GraphMaterialProps({
   );
 }
 
-/** The picked node's picture, flat (or the material's colour when nothing is picked). */
+/** Local workspace preference, independent of the serialized material. */
+function usePreviewPreference<T extends string | number | boolean>(key: string, fallback: T) {
+  const name = 'cw-cm-preview-' + key;
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const stored = localStorage.getItem(name);
+      if (stored === null) return fallback;
+      const v = JSON.parse(stored);
+      return typeof v === typeof fallback ? v as T : fallback;
+    } catch { return fallback; }
+  });
+  const change = useCallback((next: T) => {
+    setValue(next);
+    try { localStorage.setItem(name, JSON.stringify(next)); } catch { /* storage unavailable */ }
+  }, [name]);
+  return [value, change] as const;
+}
+
+/** Independent texture inspector; repeats are display-only copies of the live node image. */
 function FlatPreview({ id, path, graph }: { id: string | null; path?: string; graph?: MatGraph }) {
   const { live } = useContext(GraphCtx);
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    if (!live || !id || !ref.current) return;
-    const c = ref.current;
-    live.paint(id, c);
-    return live.onDrawn(() => live.paint(id, c));
-  }, [live, id]);
-  if (!id) return <div className="cw-muted cw-screens-empty">{t('cm.pickForFlat')}</div>;
+  const host = useRef<HTMLDivElement>(null);
+  const [tiling, setTiling] = usePreviewPreference<string>('tiling', '1');
+  const [zoom, setZoom] = usePreviewPreference<number>('zoom', 1);
+  const [boundaries, setBoundaries] = usePreviewPreference<boolean>('boundaries', false);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [image, setImage] = useState('');
+  const [full, setFull] = useState(false);
+  const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; x: number; y: number; zoom: number; ox: number; oy: number } | null>(null);
+  const tap = useRef<{ x: number; y: number; at: number } | null>(null);
+  const tapOrigin = useRef<{ x: number; y: number; at: number } | null>(null);
   const node = graph?.nodes.find((n) => n.id === id);
+  const handles = node?.type === 'freeTransform' && !!path;
+  const count = ['1', '2', '3', '5', '9', 'infinite'].includes(tiling) ? tiling : '1';
+  const scale = clampTo(Number.isFinite(zoom) ? zoom : 1, .125, 16);
+  const n = count === 'infinite' ? 3 : Number(count);
+  const base = Math.max(1, Math.min(size.w, size.h) - (handles ? 36 : 12)) / n;
+  const tile = base * scale;
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const resize = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    resize();
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!live || !id || !ref.current) { setImage(''); return; }
+    const c = ref.current;
+    const draw = () => {
+      live.paint(id, c);
+      if (count !== '1') setImage(c.toDataURL());
+    };
+    draw();
+    return live.onDrawn(draw);
+  }, [live, id, count]);
+  useEffect(() => {
+    if (!full) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [full]);
+  const zoomAt = (next: number, x = 0, y = 0) => {
+    const v = clampTo(next, .125, 16);
+    const k = v / scale;
+    setOffset(o => ({ x: x - (x - o.x) * k, y: y - (y - o.y) * k }));
+    setZoom(v);
+  };
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      const b = el.getBoundingClientRect();
+      zoomAt(scale * Math.exp(-e.deltaY * .0015), e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [scale, setZoom]);
+  const reset = () => { setZoom(1); setOffset({ x: 0, y: 0 }); };
+  const touchEnd = (e: React.PointerEvent) => {
+    const wasPinch = !!pinch.current;
+    if (e.pointerType === 'touch') {
+      touches.current.delete(e.pointerId);
+      if (!touches.current.size) pinch.current = null;
+      if (!wasPinch && e.type === 'pointerup' && tapOrigin.current) {
+        const first = tapOrigin.current;
+        if (performance.now() - first.at < 300 && Math.hypot(e.clientX - first.x, e.clientY - first.y) < 10) {
+          const prev = tap.current;
+          if (prev && performance.now() - prev.at < 400 && Math.hypot(prev.x - e.clientX, prev.y - e.clientY) < 35) { reset(); tap.current = null; }
+          else tap.current = { x: e.clientX, y: e.clientY, at: performance.now() };
+        } else tap.current = null;
+      }
+      tapOrigin.current = null;
+    }
+    drag.current = null;
+  };
+  const cx = size.w / 2 + offset.x, cy = size.h / 2 + offset.y;
+  const originX = cx - n * tile / 2, originY = cy - n * tile / 2;
+  const infinite = count === 'infinite';
+  const tileIndex = Math.floor((n - 1) / 2);
+  const tileX = originX + tileIndex * tile, tileY = originY + tileIndex * tile;
+  const planeStyle: React.CSSProperties = infinite ? { inset: 0, backgroundPosition: originX + 'px ' + originY + 'px' } :
+    { left: originX, top: originY, width: n * tile, height: n * tile };
   return (
-    <div className="cm-flat-box">
-      <canvas ref={ref} width={512} height={512} className="cm-flat" data-testid="node-preview" aria-label={t('cm.flat')} />
-      {node?.type === 'freeTransform' && path && <PlaceHandles path={path} node={node} />}
+    <div className={'cm-flat-inspector' + (full ? ' full' : '')}>
+      <div ref={host} className="cm-flat-viewport" data-testid="flat-viewport" data-tiling={count} data-zoom={Math.round(scale * 100)}
+        onContextMenu={e => e.preventDefault()}
+        onPointerDown={e => {
+          if (e.button !== 1 && e.button !== 2 && (e.button !== 0 || (e.target as Element).closest('.cm-place'))) return;
+          e.preventDefault();
+          if (e.pointerType === 'touch') {
+            touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touches.current.size === 2) {
+              const [a, b] = Array.from(touches.current.values());
+              if (a && b) pinch.current = { distance: Math.max(1, Math.hypot(a.x-b.x,a.y-b.y)), x: (a.x+b.x)/2, y: (a.y+b.y)/2, zoom: scale, ox: offset.x, oy: offset.y };
+              drag.current = null; tap.current = null; tapOrigin.current = null;
+            } else if (touches.current.size === 1) tapOrigin.current = { x: e.clientX, y: e.clientY, at: performance.now() };
+          }
+          if (!pinch.current) drag.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={e => {
+          if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          const p = pinch.current;
+          if (p) {
+            const [a,b] = Array.from(touches.current.values());
+            if (!a || !b) return;
+            const b0 = e.currentTarget.getBoundingClientRect();
+            const next = clampTo(p.zoom * Math.hypot(a.x-b.x,a.y-b.y) / p.distance, .125, 16);
+            const k = next / p.zoom;
+            const x = (a.x+b.x)/2-b0.left-b0.width/2, y = (a.y+b.y)/2-b0.top-b0.height/2;
+            setOffset({ x: x-(p.x-b0.left-b0.width/2-p.ox)*k, y: y-(p.y-b0.top-b0.height/2-p.oy)*k });
+            setZoom(next);
+          } else {
+            const d = drag.current;
+            if (d) setOffset({ x: d.ox + e.clientX - d.x, y: d.oy + e.clientY - d.y });
+          }
+        }}
+        onPointerUp={touchEnd} onPointerCancel={touchEnd} onLostPointerCapture={touchEnd} onDoubleClick={reset}>
+        {id ? <>
+          {count !== '1' && <div className="cm-tile-plane" style={{ ...planeStyle, backgroundImage: image ? 'url(' + image + ')' : undefined, backgroundSize: tile + 'px ' + tile + 'px' }} />}
+          <div className="cm-flat-box cm-flat-tile" style={{ left: tileX, top: tileY, width: tile, height: tile }}>
+            <canvas ref={ref} width={512} height={512} className="cm-flat" data-testid="node-preview" aria-label={t('cm.flat')} />
+            {handles && path && node && <PlaceHandles path={path} node={node} />}
+          </div>
+          {boundaries && <div className="cm-tile-boundaries" style={{ ...planeStyle, backgroundSize: tile + 'px ' + tile + 'px' }} />}
+        </> : <div className="cw-muted cw-screens-empty">{t('cm.pickForFlat')}</div>}
+      </div>
+      <div className="cm-flat-toolbar">
+        <select className="cw-input" aria-label={say({ en: '2D tiling', ru: 'Повторение 2D' })} value={count}
+          onChange={e => { setTiling(e.currentTarget.value); setOffset({ x: 0, y: 0 }); }}>
+          {['1','2','3','5','9','infinite'].map(k => <option key={k} value={k}>{k === 'infinite' ? say({ en: 'Infinite', ru: 'Бесконечно' }) : k + '×' + k}</option>)}
+        </select>
+        <button type="button" className="cw-iconbtn" aria-label={say({ en: 'Tile boundaries', ru: 'Границы плиток' })} aria-pressed={boundaries} onClick={() => setBoundaries(!boundaries)}>▦</button>
+        <span className="cm-flat-spacer" />
+        <button type="button" className="cw-iconbtn" aria-label={t('mat.zoomOut')} onClick={() => zoomAt(scale / 1.25)}>−</button>
+        <span className="mono" data-testid="flat-zoom">{Math.round(scale * 100)}%</span>
+        <button type="button" className="cw-iconbtn" aria-label={t('mat.zoomIn')} onClick={() => zoomAt(scale * 1.25)}>+</button>
+        <button type="button" className="cw-iconbtn" aria-label={say({ en: 'Fit 2D view', ru: 'Вписать 2D' })} onClick={reset}>↺</button>
+        <button type="button" className="cw-iconbtn" aria-label={full ? t('mat.exitFull') : t('mat.full')} onClick={() => setFull(!full)}>{full ? '✕' : '⛶'}</button>
+      </div>
     </div>
   );
 }
@@ -1523,7 +1750,7 @@ const turnOf = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
 /**
  * Handles over a Free transform node's flat picture: drag the box to move it (it wraps around the edges), a
  * corner to size it from its middle (Shift keeps its shape), the round handle to turn it (Shift: 15° steps),
- * the wheel to size it.
+ * Alt+wheel to size it (plain wheel zooms the preview).
  */
 function PlaceHandles({ path, node }: { path: string; node: GraphNode }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -1593,6 +1820,7 @@ function PlaceHandles({ path, node }: { path: string; node: GraphNode }) {
     const el = ref.current;
     if (!el) return;
     const wheel = (e: WheelEvent) => {
+      if (!e.altKey) return; // plain wheel zooms the inspector; Alt+wheel sizes the transform
       e.preventDefault();
       const k = Math.exp(-e.deltaY * 0.0015);
       const q = paramsOf(useGraphs.getState().graphs[path]?.nodes.find((n) => n.id === node.id) ?? node);
@@ -1618,7 +1846,7 @@ function PlaceHandles({ path, node }: { path: string; node: GraphNode }) {
 
 /**
  * A graph material's part of the Materials workspace: the graph in the middle, preview and settings on the
- * right. `edit`, `onDuplicate` and `onRemove` work on the material itself.
+ * below it and properties on the right. `edit`, `onDuplicate` and `onRemove` work on the material itself.
  */
 export function GraphWorkspace({
   m,
@@ -1648,12 +1876,93 @@ export function GraphWorkspace({
   const [live, setLive] = useState<LiveGraph | null>(null);
   const [imagesIn, setImagesIn] = useState(0);
   const [sel, setSel] = useState<string[]>([]);
-  const [view, setView] = useState<'3d' | 'flat'>('3d');
+  const [dockClosed, setDockClosed] = usePreviewPreference<boolean>('dock-closed', false);
+  const [mobilePanel, setMobilePanel] = useState<'graph' | 'materials' | 'properties'>('graph');
+  const [mobileView, setMobileView] = useState<'3d' | '2d'>('3d');
+  const [floating, setFloating] = useState<'3d' | '2d' | null>(null);
+  const [floatPosition, setFloatPosition] = useState({ x: 0, y: 0 });
+  const [floatSize, setFloatSize] = usePreviewPreference<number>('float-size', 340);
+  const floatGesture = useRef<{ id: number; x: number; y: number; left: number; top: number; width: number; resize: boolean } | null>(null);
+  const clampFloat = (x: number, y: number, w: number, h: number) => ({
+    x: clampTo(x, 8, Math.max(8, window.innerWidth - w - 8)),
+    y: clampTo(y, 8, Math.max(8, window.innerHeight - h - 8))
+  });
+  const floatPreview = (kind: '3d' | '2d') => {
+    if (!floating) setFloatPosition({ x: Math.max(8, window.innerWidth - floatSize - 24), y: Math.max(8, window.innerHeight - floatSize - 72) });
+    setFloating(kind);
+    setDockClosed(true);
+  };
+  const redock = () => { if (floating) setMobileView(floating); setFloating(null); setDockClosed(false); };
+  const toggleDock = () => { if (floating) redock(); else setDockClosed(!dockClosed); };
+  const beginFloat = (e: React.PointerEvent<HTMLElement>, resize = false) => {
+    if (e.button !== 0 || (!resize && (e.target as HTMLElement).closest('button,input,select'))) return;
+    const b = dockRef.current?.getBoundingClientRect();
+    if (!b) return;
+    e.preventDefault();
+    floatGesture.current = { id: e.pointerId, x: e.clientX, y: e.clientY, left: b.left, top: b.top, width: b.width, resize };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const moveFloat = (e: React.PointerEvent<HTMLElement>) => {
+    const d = floatGesture.current, b = dockRef.current?.getBoundingClientRect();
+    if (!d || d.id !== e.pointerId || !b) return;
+    if (d.resize) {
+      const n = clampTo(d.width + e.clientX - d.x, 220, Math.max(220, Math.min(window.innerWidth - d.left - 8, window.innerHeight - d.top - 8)));
+      setFloatSize(n);
+    } else setFloatPosition(clampFloat(d.left + e.clientX - d.x, d.top + e.clientY - d.y, b.width, b.height));
+  };
+  const endFloat = () => { floatGesture.current = null; };
+  useEffect(() => {
+    if (!floating) return;
+    const fit = () => {
+      const b = dockRef.current?.getBoundingClientRect();
+      if (b) setFloatPosition(p => clampFloat(p.x, p.y, b.width, b.height));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [floating, floatSize]);
+  const [dockHeight, setDockHeight] = usePreviewPreference<number>('dock-height', 36);
+  const [dockSplit, setDockSplit] = usePreviewPreference<number>('dock-split', 50);
+  const mainRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const resizeDock = (e: React.PointerEvent<HTMLDivElement>, horizontal: boolean) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const box = (horizontal ? dockRef.current : mainRef.current)?.getBoundingClientRect();
+    if (!box) return;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      if (horizontal) setDockSplit(clampTo((ev.clientX - box.left) / box.width * 100, 25, 75));
+      else setDockHeight(clampTo((box.bottom - ev.clientY) / box.height * 100, 24, 65));
+    };
+    const end = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('lostpointercapture', end);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('lostpointercapture', end);
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyP' && !e.repeat) {
+        e.preventDefault();
+        setDockClosed(!dockClosed);
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [dockClosed, setDockClosed]);
   const [shape, setShape] = useState<Shape>('sphere');
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   /** The node the preview is kept on, apart from the one picked for changing. */
   const [viewed, setViewed] = useState<string | null>(null);
-  const toggleView = useCallback((id: string) => setViewed((v) => (v === id ? null : id)), []);
+  const toggleView = useCallback((id: string) => {
+    setViewed((v) => (v === id ? null : id));
+    if (floating) setFloating('2d');
+    else setDockClosed(false);
+    setMobileView('2d');
+  }, [setDockClosed, floating]);
 
   useEffect(() => void loadGraph(path), [path]);
   useEffect(() => {
@@ -1664,11 +1973,21 @@ export function GraphWorkspace({
     return () => lg.dispose();
   }, [m.id]);
   const size = liveSize(m);
+  // Moving nodes or comment frames changes only their layout, not their texture values.
+  const evaluationKey = graph ? JSON.stringify({ nodes: graph.nodes.map(({ x: _x, y: _y, ...n }) => n), links: graph.links, exposed: graph.exposed, overrides: m.overrides }) : '';
+  const evaluationRef = useRef(graph);
+  evaluationRef.current = graph;
   useEffect(() => {
-    if (!graph || !live) return;
-    live.run(withOverrides(graph, m.overrides), size);
-    setErrors(new Map(live.errors));
-  }, [graph, live, size, imagesIn, m.overrides]);
+    const current = evaluationRef.current;
+    if (!current || !live) return;
+    const evaluate = () => {
+      live.run(withOverrides(current, m.overrides), size);
+      setErrors(new Map(live.errors));
+    };
+    if (window.cocoa.platform !== 'web') { evaluate(); return; }
+    const timer = window.setTimeout(evaluate, 45);
+    return () => window.clearTimeout(timer);
+  }, [evaluationKey, live, size, imagesIn]);
   // The material's own settings or its baked size changed (an edit or Undo): bake again. (Not on opening it,
   // nor on switching to another material.)
   const lastBake = useRef({ id: m.id, overrides: m.overrides, size: m.bakeSize });
@@ -1688,13 +2007,18 @@ export function GraphWorkspace({
   // Picking a Free transform shows its picture flat, where its handles are.
   const pickedType = node?.type;
   useEffect(() => {
-    if (pickedType === 'freeTransform') setView('flat');
-  }, [node?.id, pickedType]);
+    if (pickedType === 'freeTransform') { if (floating) setFloating('2d'); else setDockClosed(false); setMobileView('2d'); }
+  }, [node?.id, pickedType, setDockClosed]);
   const status = baking === 'baking' ? t('cm.baking') : baking === 'waiting' ? t('cm.waiting') : baking === 'failed' ? t('cm.bakeFailed') : t('cm.baked');
 
   return (
     <GraphCtx.Provider value={{ live, errors, viewed: viewedNode?.id ?? null, toggleView }}>
-      <div className="cw-screens-main cm-main">
+      <div className="cw-screens-main cm-main cm-docked-main" data-mobile-panel={mobilePanel} ref={mainRef}>
+        <div className="cm-mobile-panels">
+          <Segmented<'graph' | 'materials' | 'properties'> label={say({ en: 'Workspace panels', ru: 'Панели' })} value={mobilePanel} onChange={setMobilePanel} options={[
+            { value: 'materials', label: t('mat.list') }, { value: 'graph', label: say({ en: 'Graph', ru: 'Граф' }) }, { value: 'properties', label: say({ en: 'Properties', ru: 'Свойства' }) }
+          ]} />
+        </div>
         <div className="cw-screens-tools">
           {tools}
           <span className={`cm-bake ${baking ?? 'done'}`} data-testid="bake-status">
@@ -1715,53 +2039,65 @@ export function GraphWorkspace({
         ) : (
           <div className="cw-muted cw-screens-empty">{t('cm.loading')}</div>
         )}
+        <div className="cm-dock-heading" onClick={e => {
+          if (!(e.target as Element).closest('button,input,select,[role="group"]')) toggleDock();
+        }}>
+          <button type="button" className="cm-dock-toggle" data-testid="preview-dock-toggle" aria-expanded={!dockClosed}
+            title="Ctrl+Shift+P" onClick={toggleDock}>
+            <span>{dockClosed ? '▸' : '▾'} {say({ en: 'Previews', ru: 'Предпросмотр' })}</span>
+            <span className="cw-muted cm-dock-key">Ctrl+Shift+P</span>
+          </button>
+          {!dockClosed && <div className="cm-mobile-preview-switch"><Segmented<'3d' | '2d'> label={t('cm.previewKind')} value={mobileView} onChange={setMobileView} options={[{ value: '3d', label: '3D' }, { value: '2d', label: '2D' }]} /></div>}
+          {window.cocoa.platform === 'web' && <div className="cm-float-choices">
+            <Button size="sm" variant={floating === '3d' ? 'primary' : undefined} onClick={() => floating === '3d' ? redock() : floatPreview('3d')} title={say({ en: 'Floating 3D preview', ru: 'Плавающий 3D-просмотр' })}>↗ 3D</Button>
+            <Button size="sm" variant={floating === '2d' ? 'primary' : undefined} onClick={() => floating === '2d' ? redock() : floatPreview('2d')} title={say({ en: 'Floating 2D preview', ru: 'Плавающий 2D-просмотр' })}>↗ 2D</Button>
+          </div>}
+        </div>
+        {!dockClosed && !floating && <div className="cm-dock-grip" role="separator" aria-orientation="horizontal" aria-label={say({ en: 'Resize preview dock', ru: 'Размер панели просмотра' })}
+            tabIndex={0} onPointerDown={(e) => resizeDock(e, false)}
+            onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setDockHeight(clampTo(dockHeight + (e.key === 'ArrowUp' ? 5 : -5), 24, 65)); } }} />}
+        {(!dockClosed || floating) && <div className={'cm-preview-dock' + (floating ? ' cm-floating-preview' : '')} data-testid="preview-dock" data-mobile-view={mobileView} data-floating={floating ?? undefined}
+          ref={dockRef}
+          style={floating ? { left: floatPosition.x, top: floatPosition.y, width: floatSize, height: floatSize } : { flexBasis: dockHeight + '%', gridTemplateColumns: 'minmax(0, ' + dockSplit + 'fr) 5px minmax(0, ' + (100 - dockSplit) + 'fr)' }}>
+          {floating && <header className="cm-float-title" onPointerDown={e => beginFloat(e)} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={endFloat} onLostPointerCapture={endFloat}>
+            <strong>{say({ en: 'Preview', ru: 'Предпросмотр' })}</strong>
+            <Segmented<'3d' | '2d'> label={t('cm.previewKind')} value={floating} onChange={setFloating} options={[{ value: '3d', label: '3D' }, { value: '2d', label: '2D' }]} />
+            <button type="button" className="cw-iconbtn" aria-label={say({ en: 'Dock preview', ru: 'Вернуть в панель' })} onClick={redock}>↙</button>
+            <button type="button" className="cw-iconbtn" aria-label={say({ en: 'Close floating preview', ru: 'Закрыть просмотр' })} onClick={() => { setFloating(null); setDockClosed(true); }}>✕</button>
+          </header>}
+          {floating !== '2d' && <section className="cm-dock-pane cm-dock-3d" aria-label={t('cm.on3d')}>
+            <header className="cm-dock-pane-head">
+              <strong>{t('cm.on3d')}</strong>
+              <Segmented<Shape> label={t('mat.shape')} value={shape} onChange={setShape}
+                options={[
+                  { value: 'sphere', label: t('mat.sphere') },
+                  { value: 'cube', label: t('mat.cube') },
+                  { value: 'wall', label: t('mat.wall') },
+                  { value: 'model', label: t('mat.model') },
+                ]} />
+            </header>
+            <div className="cm-preview cm-dock-preview"><MaterialPreview id={m.id} shape={shape} /></div>
+          </section>}
+          {!floating && <div className="cm-dock-grip vertical" role="separator" aria-orientation="vertical" aria-label={say({ en: 'Resize preview split', ru: 'Ширина предпросмотра' })}
+            tabIndex={0} onPointerDown={(e) => resizeDock(e, true)}
+            onKeyDown={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setDockSplit(clampTo(dockSplit + (e.key === 'ArrowLeft' ? 5 : -5), 25, 75)); } }} />}
+          {floating !== '3d' && <section className="cm-dock-pane cm-dock-2d" aria-label={t('cm.flat')}>
+            <header className="cm-dock-pane-head">
+              <strong>{t('cm.flat')}</strong>
+              {viewedNode && viewedDef ? <div className="cm-preview-tools cm-viewing" data-testid="preview-kept">
+                <span><i className={'cm-dot g-' + viewedDef.group} /> {t('cm.viewing')} <strong>{say(viewedDef.label)}</strong></span>
+                <Button size="sm" onClick={() => setViewed(null)}>{t('cm.unlockView')}</Button>
+              </div> : <span className="cw-muted">{node ? say(nodeDef(node.type)?.label ?? { en: node.type, ru: node.type }) : t('mat.preview')}</span>}
+            </header>
+            <FlatPreview id={viewedNode?.id ?? node?.id ?? graph?.nodes.find((n) => n.type === 'outColor')?.id ?? null} path={path} graph={graph} />
+          </section>}
+          {floating && <div className="cm-float-resize" role="separator" aria-label={say({ en: 'Resize floating preview', ru: 'Размер окна просмотра' })} tabIndex={0}
+            onPointerDown={e => beginFloat(e, true)} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={endFloat} onLostPointerCapture={endFloat}
+            onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setFloatSize(clampTo(floatSize + (e.key === 'ArrowRight' ? 20 : -20), 220, Math.max(220, Math.min(innerWidth, innerHeight)-32))); } }}>◢</div>}
+        </div>}
       </div>
-      <aside className="cw-screens-side right cm-side" aria-label={t('mat.settings')}>
-        {viewedNode && viewedDef ? (
-          <div className="cm-preview-tools cm-viewing" data-testid="preview-kept">
-            <span>
-              <i className={`cm-dot g-${viewedDef.group}`} />
-              {t('cm.viewing')} <strong>{say(viewedDef.label)}</strong>
-            </span>
-            <Button size="sm" onClick={() => setViewed(null)}>
-              {t('cm.unlockView')}
-            </Button>
-          </div>
-        ) : (
-        <div className="cm-preview-tools">
-          <Segmented<'3d' | 'flat'>
-            label={t('cm.previewKind')}
-            value={view}
-            onChange={setView}
-            options={[
-              { value: '3d', label: t('cm.on3d') },
-              { value: 'flat', label: t('cm.flat') },
-            ]}
-          />
-          {view === '3d' && (
-            <Segmented<Shape>
-              label={t('mat.shape')}
-              value={shape}
-              onChange={setShape}
-              options={[
-                { value: 'sphere', label: t('mat.sphere') },
-                { value: 'cube', label: t('mat.cube') },
-                { value: 'wall', label: t('mat.wall') },
-                { value: 'model', label: t('mat.model') },
-              ]}
-            />
-          )}
-        </div>
-        )}
-        <div className="cm-preview">
-          {viewedNode ? (
-            <FlatPreview id={viewedNode.id} path={path} graph={graph} />
-          ) : view === '3d' ? (
-            <MaterialPreview id={m.id} shape={shape} />
-          ) : (
-            <FlatPreview id={node?.id ?? graph?.nodes.find((n) => n.type === 'outColor')?.id ?? null} path={path} graph={graph} />
-          )}
-        </div>
+      <aside className="cw-screens-side right cm-side cm-docked-props" aria-label={t('mat.settings')}>
+        <div className="cm-inspector-heading">{say({ en: 'Properties', ru: 'Свойства' })}</div>
         {node && graph ? <NodeProps path={path} graph={graph} node={node} onSelect={setSel} /> : <GraphMaterialProps m={m} graph={graph} edit={edit} onDuplicate={onDuplicate} onVariant={onVariant} onRemove={onRemove} used={used} />}
       </aside>
     </GraphCtx.Provider>

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import placeholderModel from '../assets/preview/placeholder.glb?url';
 import { brushOf } from '../brush/brushes';
-import { t } from '../i18n';
+import { getLang, t } from '../i18n';
 import { surfaceGuess } from '../viewport/surface-sounds';
 import { surfaceLabel } from './SurfaceSounds';
 import { useEditor } from '../store';
@@ -259,9 +259,8 @@ export function MaterialsPanel() {
             </button>
           </span>
         </div>
-        <Button size="sm" onClick={() => fileRef.current?.click()}>
-          {t('mat.fromImage')}
-        </Button>
+        {window.cocoa.platform === 'web' ? <WebImageInput label={t('mat.fromImage')} multiple onFiles={fromImages} /> :
+          <Button size="sm" onClick={() => fileRef.current?.click()}>{t('mat.fromImage')}</Button>}
         <span className="cw-mats-io">
           <Button size="sm" disabled={!mat} onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -391,8 +390,53 @@ export function Row({ label, children }: { label: string; children: React.ReactN
   );
 }
 
+/** Safari's transparent native range input is unreliable during touch drags in scrollable inspectors.
+ * Keep the native input for keyboard/mouse/accessibility; capture touch and pencil explicitly.
+ */
+function useTouchRange(min: number, max: number, step: number, onChange: (v: number) => void) {
+  const drag = useRef<{ id: number; last: number | null } | null>(null);
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  const apply = (e: React.PointerEvent<HTMLInputElement>) => {
+    const active = drag.current;
+    if (!active || active.id !== e.pointerId) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    if (!b.width || max <= min) return;
+    const at = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width));
+    const v = at === 1 ? max : Math.max(min, Math.min(max, Number((min + Math.round(at * (max - min) / step) * step).toFixed(10))));
+    if (active.last !== v) { active.last = v; latest.current(v); }
+  };
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLInputElement>) => {
+      if (window.cocoa.platform !== 'web' || (e.pointerType !== 'touch' && e.pointerType !== 'pen')) return;
+      if (drag.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      drag.current = { id: e.pointerId, last: null };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      apply(e);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLInputElement>) => {
+      if (drag.current?.id !== e.pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      apply(e);
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLInputElement>) => {
+      if (drag.current?.id !== e.pointerId) return;
+      e.preventDefault();
+      apply(e);
+      drag.current = null;
+    },
+    onPointerCancel: (e: React.PointerEvent<HTMLInputElement>) => { if (drag.current?.id === e.pointerId) drag.current = null; },
+    onLostPointerCapture: (e: React.PointerEvent<HTMLInputElement>) => { if (drag.current?.id === e.pointerId) drag.current = null; },
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => { if (!drag.current) latest.current(Number(e.currentTarget.value)); },
+  };
+}
+
 /** A min–max slider with its value beside it; the value can be typed (Enter or leaving the box sets it). */
 export function Slider({ label, value, min = 0, max = 1, step = 0.01, digits, onChange }: { label: string; value: number; min?: number; max?: number; step?: number; digits?: number; onChange: (v: number) => void }) {
+  const touchRange = useTouchRange(min, max, step, onChange);
   const d = digits ?? (step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
   const [text, setText] = useState<string | null>(null);
   // (Escape blurs the box too: the blur must not set what was typed.)
@@ -404,13 +448,14 @@ export function Slider({ label, value, min = 0, max = 1, step = 0.01, digits, on
       return;
     }
     if (text === null) return;
+    if (!text.trim()) { setText(null); return; }
     const v = Number(text.replace(',', '.'));
     setText(null);
     if (Number.isFinite(v) && v !== value) onChange(Math.min(max, Math.max(min, v)));
   };
   return (
     <span className="cw-mats-slider">
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.currentTarget.value))} />
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} {...touchRange} />
       <input
         className="mono cw-mats-slider-num"
         inputMode="decimal"
@@ -442,6 +487,7 @@ export function Slider({ label, value, min = 0, max = 1, step = 0.01, digits, on
  * leaves it). `percent` shows 0–1 as 0–100%.
  */
 export function BarSlider({ label, value, min = 0, max = 1, step = 0.01, digits, percent, onChange }: { label: string; value: number; min?: number; max?: number; step?: number; digits?: number; percent?: boolean; onChange: (v: number) => void }) {
+  const touchRange = useTouchRange(min, max, step, onChange);
   const k = percent ? 100 : 1;
   const d = digits ?? (percent ? 0 : step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
   const shown = `${(value * k).toFixed(d)}${percent ? '%' : ''}`;
@@ -455,7 +501,7 @@ export function BarSlider({ label, value, min = 0, max = 1, step = 0.01, digits,
       cancelled.current = false;
       return;
     }
-    if (typed === null) return;
+    if (typed === null || !typed.replace('%', '').trim()) return;
     const v = Number(typed.replace(',', '.').replace('%', '').trim()) / k;
     if (Number.isFinite(v) && v !== value) onChange(Math.min(max, Math.max(min, v)));
   };
@@ -467,7 +513,7 @@ export function BarSlider({ label, value, min = 0, max = 1, step = 0.01, digits,
       <span className="cw-bar-label" aria-hidden>
         {label}
       </span>
-      <input type="range" className="cw-bar-range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.currentTarget.value))} />
+      <input type="range" className="cw-bar-range" aria-label={label} min={min} max={max} step={step} value={value} {...touchRange} />
       <input
         className="cw-bar-num"
         inputMode="decimal"
@@ -494,8 +540,26 @@ export function BarSlider({ label, value, min = 0, max = 1, step = 0.01, digits,
   );
 }
 
+/** A native file input directly receives the tap, including on iOS Safari and installed PWAs. */
+function WebImageInput({ label, multiple = false, onFiles }: { label: string; multiple?: boolean; onFiles: (files: File[]) => void | Promise<void> }) {
+  return <span className="cmw-image-picker">
+    <span className="cmw-image-button" aria-hidden="true"><Button size="sm">{label}</Button></span>
+    <input type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.heic,.heif" multiple={multiple} aria-label={label}
+      onChange={e => {
+        const picked = Array.from(e.currentTarget.files ?? []);
+        e.currentTarget.value = '';
+        if (picked.length) void Promise.resolve(onFiles(picked)).catch(err => useEditor.getState().notify(String(err)));
+      }} />
+  </span>;
+}
+
 export function ImagePick({ label, value, textures, onChange }: { label: string; value: string | undefined; textures: { path: string; name: string }[]; onChange: (v: string | undefined) => void }) {
   const file = useRef<HTMLInputElement>(null);
+  const web = window.cocoa.platform === 'web';
+  const importOne = async (files: File[]) => {
+    const [p] = await useEditor.getState().importAssets('textures', files.slice(0, 1));
+    if (p) onChange(p);
+  };
   return (
     <>
       <select
@@ -515,9 +579,9 @@ export function ImagePick({ label, value, textures, onChange }: { label: string;
           </option>
         ))}
         {value && !textures.some((x) => x.path === value) && <option value={value}>{value.split('/').pop()} ({t('mat.missing')})</option>}
-        <option value={IMPORT_IMAGE}>{t('mat.importImage')}</option>
+        {!web && <option value={IMPORT_IMAGE}>{t('mat.importImage')}</option>}
       </select>
-      <input
+      {web ? <WebImageInput label={t('mat.importImage')} onFiles={importOne} /> : <input
         ref={file}
         type="file"
         accept="image/*"
@@ -526,10 +590,9 @@ export function ImagePick({ label, value, textures, onChange }: { label: string;
           const f = e.currentTarget.files?.[0];
           e.currentTarget.value = '';
           if (!f) return;
-          const [p] = await useEditor.getState().importAssets('textures', [f]);
-          if (p) onChange(p);
+          await importOne([f]);
         }}
-      />
+      />}
     </>
   );
 }
@@ -783,7 +846,15 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
   const host = useRef<HTMLDivElement>(null);
   const turn = useRef({ yaw: 0.6, pitch: 0.25, drag: null as null | { x: number; y: number; light: boolean }, idle: 0 });
   /** Closer or further (1 = the whole shape in view), and where the main light comes from. */
-  const view = useRef({ zoom: 1, az: -0.6, el: 0.6, dirty: () => {} });
+  const [zoomValue, setZoomValue] = useState(() => {
+    try { return Math.max(.3, Math.min(2.5, Number(localStorage.getItem('cw-mats-preview-zoom')) || 1)); }
+    catch { return 1; }
+  });
+  const view = useRef({ zoom: zoomValue, az: -0.6, el: 0.6, panX: 0, panY: 0, dirty: () => {} });
+  const reportZoom = (n: number) => {
+    setZoomValue(n);
+    try { localStorage.setItem('cw-mats-preview-zoom', String(n)); } catch { /* storage unavailable */ }
+  };
   const [lightMode, setLightMode] = useState(false);
   const lightRef = useRef(false);
   lightRef.current = lightMode;
@@ -794,7 +865,7 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
     const el = host.current;
     if (!el) return;
     const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, window.cocoa.platform === 'web' && matchMedia('(pointer: coarse)').matches ? 1.5 : 2));
     r.domElement.setAttribute('aria-label', t('mat.preview'));
     r.domElement.setAttribute('data-testid', 'material-preview');
     el.appendChild(r.domElement);
@@ -859,21 +930,48 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
         tr.yaw += dt * 0.35;
         dirty = true;
       }
+      if (!el.clientWidth || !el.clientHeight || document.hidden) return;
       if (tickMaterials(now)) dirty = true;
       if (!dirty) return;
       dirty = false;
       const v = view.current;
-      cam.position.set(0, 0, base * v.zoom);
+      cam.position.set(v.panX, v.panY, base * v.zoom);
       key.position.set(Math.sin(v.az) * Math.cos(v.el) * 450, Math.sin(v.el) * 450, Math.cos(v.az) * Math.cos(v.el) * 450);
       mesh.rotation.set(tr.pitch, tr.yaw, 0, 'XYZ');
       r.render(scene, cam);
     };
     loop();
+    const fingers = new Map<number, { x: number; y: number }>();
+    let pinch: { distance: number; x: number; y: number; zoom: number; panX: number; panY: number } | null = null;
+    let tap: { x: number; y: number; at: number } | null = null;
+    let origin: { x: number; y: number; at: number } | null = null;
     const down = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (fingers.size === 2) {
+          const [a,b] = Array.from(fingers.values());
+          if (a && b) pinch = { distance: Math.max(1, Math.hypot(a.x-b.x,a.y-b.y)), x: (a.x+b.x)/2, y: (a.y+b.y)/2, zoom: view.current.zoom, panX: view.current.panX, panY: view.current.panY };
+          origin = null; tap = null; turn.current.drag = null;
+        } else if (fingers.size === 1) origin = { x: e.clientX, y: e.clientY, at: performance.now() };
+        if (pinch) { r.domElement.setPointerCapture(e.pointerId); return; }
+      }
       turn.current.drag = { x: e.clientX, y: e.clientY, light: lightRef.current || e.shiftKey || e.button === 2 };
       r.domElement.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch) {
+        const [a,b] = Array.from(fingers.values());
+        if (!a || !b) return;
+        const v = view.current;
+        v.zoom = Math.max(.3, Math.min(2.5, pinch.zoom * pinch.distance / Math.max(1, Math.hypot(a.x-b.x,a.y-b.y))));
+        const units = 2 * base * v.zoom * Math.tan(Math.PI / 12) / Math.max(1, el.clientHeight);
+        v.panX = pinch.panX - ((a.x+b.x)/2-pinch.x)*units;
+        v.panY = pinch.panY + ((a.y+b.y)/2-pinch.y)*units;
+        reportZoom(v.zoom);
+        dirty = true;
+        return;
+      }
       const tr = turn.current;
       if (!tr.drag) return;
       const dx = e.clientX - tr.drag.x, dy = e.clientY - tr.drag.y;
@@ -888,7 +986,17 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
       tr.drag = { ...tr.drag, x: e.clientX, y: e.clientY };
       dirty = true;
     };
-    const up = () => {
+    const up = (e: PointerEvent) => {
+      const wasPinch = !!pinch;
+      if (e.pointerType === 'touch') {
+        fingers.delete(e.pointerId);
+        if (!fingers.size) pinch = null;
+        if (!wasPinch && e.type === 'pointerup' && origin && performance.now()-origin.at < 300 && Math.hypot(e.clientX-origin.x,e.clientY-origin.y) < 10) {
+          if (tap && performance.now()-tap.at < 400 && Math.hypot(e.clientX-tap.x,e.clientY-tap.y) < 35) { reset(); tap = null; }
+          else tap = { x: e.clientX, y: e.clientY, at: performance.now() };
+        } else tap = null;
+        origin = null;
+      }
       turn.current.drag = null;
       turn.current.idle = performance.now() + 4000;
     };
@@ -896,11 +1004,13 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
       e.preventDefault();
       const v = view.current;
       v.zoom = Math.max(0.3, Math.min(2.5, v.zoom * Math.exp(e.deltaY * 0.0012)));
+      reportZoom(v.zoom);
       turn.current.idle = performance.now() + 4000;
       dirty = true;
     };
     const reset = () => {
-      Object.assign(view.current, { zoom: 1, az: -0.6, el: 0.6 });
+      Object.assign(view.current, { zoom: 1, az: -0.6, el: 0.6, panX: 0, panY: 0 });
+      reportZoom(1);
       Object.assign(turn.current, { yaw: 0.6, pitch: 0.25 });
       dirty = true;
     };
@@ -930,6 +1040,7 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
   const zoomBy = (k: number) => {
     const v = view.current;
     v.zoom = Math.max(0.3, Math.min(2.5, v.zoom * k));
+    reportZoom(v.zoom);
     turn.current.idle = performance.now() + 4000;
     v.dirty();
   };
@@ -970,6 +1081,8 @@ export function MaterialPreview({ id, shape }: { id: string; shape: Shape }) {
         <button type="button" className="cw-iconbtn" aria-label={t('mat.zoomOut')} title={t('mat.zoomOut')} onClick={() => zoomBy(1.25)}>
           −
         </button>
+        <span className="cm-preview-zoom-value mono" data-testid="material-preview-zoom">{Math.round(100 / zoomValue)}%</span>
+        <button type="button" className="cw-iconbtn" aria-label={getLang() === 'ru' ? 'Вписать 3D' : 'Fit 3D view'} title="100%" onClick={() => { view.current.panX = 0; view.current.panY = 0; zoomBy(1 / view.current.zoom); }}>↺</button>
         <button type="button" className={`cw-iconbtn${lightMode ? ' on' : ''}`} aria-pressed={lightMode} aria-label={t('mat.turnLight')} title={t('mat.turnLightHint')} onClick={() => setLightMode((v) => !v)}>
           ☀
         </button>
