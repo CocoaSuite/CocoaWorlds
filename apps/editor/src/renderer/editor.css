@@ -69,6 +69,7 @@ code { font: var(--fs-m) var(--mono); color: var(--fg); }
 .cw-ov { position: absolute; z-index: 2; }
 .cw-ov-tl { left: 10px; top: 10px; }
 .cw-ov-tr { right: 10px; top: 10px; }
+.cw-view-options { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .cw-ov-bl { left: 92px; bottom: 12px; font-size: var(--fs-s); color: var(--mute); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
 .ax-x { color: var(--cw-x); }
 .ax-y { color: var(--cw-y); }
@@ -163,6 +164,7 @@ code { font: var(--fs-m) var(--mono); color: var(--fg); }
 .cw-pill-btn { all: unset; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; pointer-events: auto; }
 .cw-pill-btn:focus-visible { outline: 2px solid var(--sel); outline-offset: 2px; border-radius: var(--r-s); }
 .cw-pill-btn[aria-pressed='true'] { color: var(--cw-brand-hi); }
+.cw-pill-btn:disabled { cursor: default; opacity: 0.45; }
 .cw-hud { left: 14px; bottom: 14px; display: flex; gap: 10px; pointer-events: none; }
 .cw-hud.cw-hud-weapon { left: auto; right: 14px; }
 .cw-hud-value.empty { color: #ff6b5e; }

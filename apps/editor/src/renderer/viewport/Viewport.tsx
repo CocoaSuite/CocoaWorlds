@@ -22,6 +22,7 @@ import { LoopCutPanel } from './LoopCutPanel';
 import { BevelPanel } from './BevelPanel';
 import { DevConsole } from '../ui/DevConsole';
 import type { BevelInfo } from './engine';
+import type { SurfaceViewMode } from './triangle-view';
 import type { ClipKeep, ClipState } from './clip-tool';
 import { ViewportEngine, type Hud, type ViewportStats } from './engine';
 import { setExportMaterials } from './glb-export';
@@ -60,6 +61,8 @@ export function Viewport() {
   const faceSelection = useEditor((s) => s.faceSelection);
   const tool = useEditor((s) => s.tool);
   const view = useEditor((s) => s.view);
+  const surfaceView = useEditor((s) => s.surfaceView);
+  const setSurfaceView = useEditor((s) => s.setSurfaceView);
   const snap = useEditor((s) => s.snap);
   const snapAngle = useEditor((s) => s.snapAngle);
   const pivotEdit = useEditor((s) => s.pivotEdit);
@@ -212,6 +215,9 @@ export function Viewport() {
     engine.current?.setView(view);
   }, [view]);
   useEffect(() => {
+    engine.current?.setSurfaceView(surfaceView);
+  }, [surfaceView]);
+  useEffect(() => {
     engine.current?.setSnap(snap, gridSize);
   }, [snap, gridSize]);
   useEffect(() => {
@@ -350,11 +356,23 @@ export function Viewport() {
       </div>
       )}
       {!asPlayer && !playing && (
-        <div className="cw-ov cw-ov-tr cw-pill">
-          <button type="button" className="cw-pill-btn" aria-pressed={gameLighting}
-            onClick={() => useEditor.getState().toggle('gameLighting')}>
-            <span className="cw-pill-k">{t('view.lighting')}</span> {gameLighting ? t('view.lightingGame') : t('view.lightingPreview')}
-          </button>
+        <div className="cw-ov cw-ov-tr cw-view-options">
+          <label className="cw-pill">
+            <span className="cw-pill-k">{t('view.display')}</span>
+            <select className="cw-pill-select" data-testid="viewport-display" value={surfaceView}
+              title={t('view.displayHint')}
+              onChange={(e) => setSurfaceView(e.target.value as SurfaceViewMode)}>
+              <option value="shaded">{t('view.shaded')}</option>
+              <option value="wireframe">{t('view.wireframe')}</option>
+              <option value="xray">{t('view.xray')}</option>
+            </select>
+          </label>
+          <div className="cw-pill">
+            <button type="button" className="cw-pill-btn" aria-pressed={gameLighting}
+              disabled={surfaceView !== 'shaded'} onClick={() => useEditor.getState().toggle('gameLighting')}>
+              <span className="cw-pill-k">{t('view.lighting')}</span> {gameLighting ? t('view.lightingGame') : t('view.lightingPreview')}
+            </button>
+          </div>
         </div>
       )}
       {one && !asPlayer && (

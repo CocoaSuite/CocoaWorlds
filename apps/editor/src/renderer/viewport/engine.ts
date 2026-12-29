@@ -22,6 +22,7 @@ import { CameraRig, type ViewKind } from './camera';
 import { EditorGrid } from './grid';
 import { buildMarker, disposeMarker, markerKey, modelCorners, onMarkerLoaded, setMarkerSelected, type Marker } from './markers';
 import { WorldRenderer, type FaceRef } from './world-render';
+import { TriangleViewRenderer, type SurfaceViewMode } from './triangle-view';
 import { tickMaterials } from './project-materials';
 import { VertexTool } from './vertex-tool';
 import { ClipTool, type ClipKeep, type ClipState } from './clip-tool';
@@ -235,6 +236,8 @@ export class ViewportEngine {
   private previewLights = new THREE.Group();
   private lighting = new SceneLighting();
   private gameLighting = false;
+  private surfaceView: SurfaceViewMode = 'shaded';
+  private triangleView = new TriangleViewRenderer();
   /** Ambient occlusion (with the scene's own lighting): drawn through a composer for the camera in use. */
   private ao: AoRenderer | null = null;
   private hudKey = '';
@@ -355,6 +358,11 @@ export class ViewportEngine {
   }
 
   // ── public API used by the React wrapper ──
+
+  setSurfaceView(mode: SurfaceViewMode): void {
+    this.surfaceView = mode;
+    this.invalidate();
+  }
 
   /** Show the scene's own lighting in the editor (Play always does). */
   setGameLighting(on: boolean): void {
@@ -1309,6 +1317,7 @@ export class ViewportEngine {
     this.gizmo.dispose();
     for (const { m } of this.markers.values()) disposeMarker(m);
     this.world.dispose();
+    this.triangleView.dispose();
     this.vertexTool.dispose();
     this.clipTool.dispose();
     this.marquee.remove();
@@ -1983,7 +1992,9 @@ export class ViewportEngine {
     if (this.repeatHandle.visible) this.showRepeatHandle();
     // (Paths are an editing aid: not shown while playing.)
     if (this.pathLines) this.pathLines.visible = !this.play;
-    this.updateLighting();
+    // Topology inspection is an editor view, never part of Play (including physics preview).
+    const surfaceView = this.play ? 'shaded' : this.surfaceView;
+    if (surfaceView === 'shaded') this.updateLighting();
     if (this.play?.placeCamera(this.fpCam)) {
       this.lighting.follow(this.fpCam.getWorldPosition(new THREE.Vector3()));
       this.play.updateFoliage(this.fpCam);
@@ -2001,22 +2012,28 @@ export class ViewportEngine {
       return;
     }
     this.grid.setCamera(this.rig.camera.position);
-    this.lighting.follow(this.rig.target, Math.max(1400, this.rig.camera.position.distanceTo(this.rig.target) * 1.5));
+    if (surfaceView === 'shaded') this.lighting.follow(this.rig.target, Math.max(1400, this.rig.camera.position.distanceTo(this.rig.target) * 1.5));
     this.foliage.update(this.rig.camera, this.rig.unitsPerPixel);
     this.play?.updateFoliage(this.rig.camera, this.rig.unitsPerPixel);
     this.plants.update(this.rig.camera);
-    this.waterDepth.prepare(r, this.scene, this.rig.camera);
-    // (Captured at eye height above what the view looks at: from up where the editor camera is, floors would only
-    // reflect sky.)
-    this.reflections ??= new SceneReflections(r);
-    if (this.reflectOn()) this.syncProbes();
-    if (!this.warmPlay(this.rig.camera, this.rig.target.clone().add(new THREE.Vector3(0, 64, 0)))) return;
-    if (waiting) r.clear();
-    this.relight();
-    (this.reflections ??= new SceneReflections(r)).update(this.scene, this.rig.target.clone().add(new THREE.Vector3(0, 64, 0)), this.reflectOn(), [this.grid.object]);
-    if (this.reflections.busy) this.invalidate();
-    this.groundBlend.prepare(r, this.scene, this.rig.camera, [this.grid.object]);
-    if (!this.renderAo(this.rig.camera)) r.render(this.scene, this.rig.camera);
+    if (surfaceView !== 'shaded') {
+      this.triangleView.render(r, this.scene, this.rig.camera, [
+        ...this.world.triangleSurfaces, this.markerRoot, this.foliage.group, this.terrains.group, this.plants.group,
+      ], surfaceView, this.lighting.group);
+    } else {
+      this.waterDepth.prepare(r, this.scene, this.rig.camera);
+      // (Captured at eye height above what the view looks at: from up where the editor camera is, floors would only
+      // reflect sky.)
+      this.reflections ??= new SceneReflections(r);
+      if (this.reflectOn()) this.syncProbes();
+      if (!this.warmPlay(this.rig.camera, this.rig.target.clone().add(new THREE.Vector3(0, 64, 0)))) return;
+      if (waiting) r.clear();
+      this.relight();
+      (this.reflections ??= new SceneReflections(r)).update(this.scene, this.rig.target.clone().add(new THREE.Vector3(0, 64, 0)), this.reflectOn(), [this.grid.object]);
+      if (this.reflections.busy) this.invalidate();
+      this.groundBlend.prepare(r, this.scene, this.rig.camera, [this.grid.object]);
+      if (!this.renderAo(this.rig.camera)) r.render(this.scene, this.rig.camera);
+    }
     const s = 72;
     this.axisCam.quaternion.copy(this.rig.camera.quaternion);
     this.axisCam.position.set(0, 0, 5).applyQuaternion(this.rig.camera.quaternion);

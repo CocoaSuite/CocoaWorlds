@@ -3,6 +3,7 @@
  * this store holds everything around it (session, selection, tools, view, logs) and exposes actions.
  */
 import type { SavedSky } from '@cocoaworlds/core';
+import type { SurfaceViewMode } from './viewport/triangle-view';
 import { saveZUp, savedZUp } from './axes';
 import {
   History,
@@ -158,6 +159,7 @@ interface State {
   tool: Tool;
   terrainBrush: TerrainBrush;
   view: ViewMode;
+  surfaceView: SurfaceViewMode;
   showGrid: boolean;
   /** View › Navigation: where creatures can walk. */
   showNav: boolean;
@@ -234,6 +236,7 @@ interface Actions {
   /** A finished terrain stroke, already made: recorded so it can be undone. */
   terrainEdit(cmd: { label: string; apply(): void; revert(): void }): void;
   setView(v: ViewMode): void;
+  setSurfaceView(v: SurfaceViewMode): void;
   toggle(k: 'showGrid' | 'showNav' | 'showGrass' | 'showProbes' | 'showCollisions' | 'zUp' | 'uvPane' | 'showStats' | 'showPlayBar' | 'showBottom' | 'snap' | 'pivotEdit' | 'gameLighting'): void;
   /** Put an object's pivot at a world position (null: back to the default, its middle). */
   setPivot(id: string, world: Vec3 | null, mergeKey?: string): void;
@@ -409,6 +412,7 @@ export const useEditor = create<State & Actions>()((set, get) => ({
   tool: 'select',
   terrainBrush: { mode: 'raise', radius: 96, strength: 0.5, layer: 1 },
   view: 'perspective',
+  surfaceView: 'shaded',
   showGrid: true,
   showNav: false,
   showGrass: true,
@@ -539,6 +543,7 @@ export const useEditor = create<State & Actions>()((set, get) => ({
   },
   setTool: (tool) => set((s) => (tool === 'face' || s.tool !== 'face' ? { tool } : { tool, faceSelection: [] })),
   setView: (view) => set({ view }),
+  setSurfaceView: (surfaceView) => set({ surfaceView }),
   setSnapAngle: (angle) => {
     if (SNAP_ANGLES.includes(angle)) set({ snapAngle: angle });
   },
