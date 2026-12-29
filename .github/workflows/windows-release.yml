@@ -1,0 +1,121 @@
+# Build and publish the desktop editor when its version changes on main.
+name: Windows desktop release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/editor/package.json'
+      - '.github/workflows/windows-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Read release version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/editor/package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            "publish=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "publish=true" >> $env:GITHUB_OUTPUT
+          }
+          exit 0
+      - name: Install dependencies
+        if: steps.version.outputs.publish == 'true'
+        run: npm ci
+      - name: Check TypeScript
+        if: steps.version.outputs.publish == 'true'
+        run: npm run typecheck
+      - name: Run topology regression tests
+        if: steps.version.outputs.publish == 'true'
+        run: npm test -- apps/editor/test/triangle-view.test.ts
+      - name: Build desktop editor
+        if: steps.version.outputs.publish == 'true'
+        run: npm run build
+      - name: Test viewport display in Electron
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          CW_E2E_SLOW: '4'
+        run: node --test apps/editor/test-e2e/triangle-view.test.mjs
+      - name: Package portable Windows x64 build
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "CocoaWorlds-$env:RELEASE_VERSION-win-x64"
+          Copy-Item node_modules/electron/dist $stage -Recurse
+          Rename-Item (Join-Path $stage 'electron.exe') 'CocoaWorlds.exe'
+          $app = Join-Path $stage 'resources/app'
+          New-Item -ItemType Directory -Path $app -Force | Out-Null
+          Copy-Item apps/editor/dist $app -Recurse
+          Copy-Item apps/editor/samples $app -Recurse
+          $lock = Get-Content package-lock.json -Raw | ConvertFrom-Json -AsHashtable
+          $manifest = [ordered]@{
+            name = 'cocoaworlds'
+            productName = 'CocoaWorlds'
+            version = $env:RELEASE_VERSION
+            main = 'dist/main/main.cjs'
+            private = $true
+            dependencies = [ordered]@{
+              '@electron/get' = $lock.packages['node_modules/@electron/get'].version
+              'extract-zip' = $lock.packages['node_modules/extract-zip'].version
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $app 'package.json')
+          npm install --prefix $app --omit=dev --ignore-scripts --no-package-lock
+          if ($LASTEXITCODE -ne 0) { throw 'Portable runtime dependency install failed.' }
+          if (!(Test-Path (Join-Path $stage 'CocoaWorlds.exe')) -or !(Test-Path (Join-Path $app 'dist/main/main.cjs'))) {
+            throw 'Incomplete portable build.'
+          }
+          $zip = Join-Path $env:GITHUB_WORKSPACE "CocoaWorlds-$env:RELEASE_VERSION-win-x64.zip"
+          Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
+          Get-FileHash $zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $zip -Leaf)" } | Set-Content -Encoding ascii "$zip.sha256"
+      - name: Upload build artifact
+        if: steps.version.outputs.publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CocoaWorlds-${{ steps.version.outputs.version }}-win-x64
+          path: |
+            CocoaWorlds-${{ steps.version.outputs.version }}-win-x64.zip
+            CocoaWorlds-${{ steps.version.outputs.version }}-win-x64.zip.sha256
+      - name: Publish GitHub release
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $zip = "CocoaWorlds-$env:RELEASE_VERSION-win-x64.zip"
+          $notes = "docs/releases/$env:RELEASE_TAG.md"
+          if (Test-Path $notes) {
+            gh release create $env:RELEASE_TAG $zip "$zip.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "CocoaWorlds $env:RELEASE_TAG" --notes-file $notes
+          } else {
+            gh release create $env:RELEASE_TAG $zip "$zip.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "CocoaWorlds $env:RELEASE_TAG" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub release creation failed.' }

@@ -73,6 +73,13 @@ export class WorldRenderer {
   private faceEdgeMat = new THREE.LineBasicMaterial({ color: 0x4b9cff, transparent: true, opacity: 1, depthTest: false });
   /** Rendered pieces (after live subtract) of each solid, for highlighting faces as they are seen. */
   private piecesById = new Map<string, Brush[]>();
+  /** Actual brush surfaces for topology inspection; excludes subtract/trigger zones and selection helpers. */
+  get triangleSurfaces(): THREE.Object3D[] {
+    return [
+      ...(this.solidMesh ? [this.solidMesh] : []),
+      ...this.subtractGroup.children.filter((o) => o.userData.triangleSurface === true),
+    ];
+  }
   /** Counts level builds (what reflection probes are found from changed). */
   version = 0;
   /** Counts changes to what the level's extent is measured from (builds and subtract volumes). */
@@ -221,6 +228,7 @@ export class WorldRenderer {
       const edge = b.role === 'water' ? this.waterEdgeMat : b.role === 'ladder' ? this.ladderEdgeMat : b.role === 'noRender' ? this.noRenderEdgeMat : b.role === 'trigger' ? this.triggerEdgeMat : this.subtractEdgeMat;
       const mesh = new THREE.Mesh(toGeometry(m), fill);
       mesh.userData.entityId = b.id;
+      mesh.userData.triangleSurface = b.role === 'water';
       this.subtractGroup.add(mesh, edgeLines(b.brush, edge));
     }
   }

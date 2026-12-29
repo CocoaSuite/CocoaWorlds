@@ -1,7 +1,7 @@
 {
   "name": "cocoaworlds",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "CocoaWorlds \u2014 3D game engine and editor",
   "workspaces": [
     "packages/*",
