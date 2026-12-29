@@ -6,6 +6,11 @@ on:
     branches: [main]
     paths:
       - 'apps/editor/package.json'
+      - 'apps/editor/src/**'
+      - 'apps/editor/test/**'
+      - 'apps/editor/test-e2e/**'
+      - 'packages/**'
+      - 'package-lock.json'
       - '.github/workflows/windows-release.yml'
   workflow_dispatch:
 
