@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: windows-desktop-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   release:
@@ -61,12 +61,7 @@ jobs:
       - name: Build desktop editor
         if: steps.version.outputs.publish == 'true'
         run: npm run build
-      - name: Test viewport display in Electron
-        if: steps.version.outputs.publish == 'true'
-        shell: pwsh
-        env:
-          CW_E2E_SLOW: '4'
-        run: node --test apps/editor/test-e2e/triangle-view.test.mjs
+      # The GUI test remains available via npm run test:e2e on a display-backed machine.
       - name: Package portable Windows x64 build
         if: steps.version.outputs.publish == 'true'
         shell: pwsh
